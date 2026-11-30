@@ -23,6 +23,14 @@ html.janela-login body {
   background-color: transparent;
 }
 
+/* Sobreposição do jogo: janela transparente, quem pinta é o painel. */
+html.sobreposicao,
+html.sobreposicao body {
+  background: none;
+  background-color: transparent;
+  overflow: hidden;
+}
+
 /* Tooltip do Recharts sempre no tema escuro */
 .recharts-default-tooltip {
   background-color: #1e1e3f !important;

@@ -48,8 +48,25 @@ const orbitApi = {
       participationId: string;
       comControle: boolean;
       apiUrl: string;
+      gravacao: { tela: boolean; microfone: boolean; webcam: boolean };
+      segundosDecorridos: number;
     }): Promise<void> => ipcRenderer.invoke('jogo:abrir', pedido),
     estado: (testId: string): Promise<{ aberto: boolean }> => ipcRenderer.invoke('jogo:estado', testId),
+    /** "Finalizar teste": encerra o jogo; o resto é o mesmo de quem o fechou (`aoFechar`, depois a avaliação). */
+    finalizar: (): Promise<void> => ipcRenderer.invoke('jogo:finalizar'),
+    /** Microfone ou webcam ligados/desligados na sobreposição. */
+    alternar: (recurso: 'microfone' | 'webcam', ligado: boolean): Promise<void> =>
+      ipcRenderer.invoke('jogo:alternar', recurso, ligado),
+    aoAlternar: (callback: (aviso: { testId: string; recurso: 'microfone' | 'webcam'; ligado: boolean }) => void) => {
+      const ouvinte = (
+        _e: Electron.IpcRendererEvent,
+        aviso: { testId: string; recurso: 'microfone' | 'webcam'; ligado: boolean },
+      ) => callback(aviso);
+      ipcRenderer.on('jogo:recurso', ouvinte);
+      return () => {
+        ipcRenderer.removeListener('jogo:recurso', ouvinte);
+      };
+    },
     /** `status` é o `PlayStatus` que a API devolveu ao fechar, ou `null` se ela não respondeu. */
     aoFechar: (callback: (aviso: { testId: string; status: unknown }) => void) => {
       const ouvinte = (_e: Electron.IpcRendererEvent, aviso: { testId: string; status: unknown }) => callback(aviso);
@@ -58,6 +75,10 @@ const orbitApi = {
         ipcRenderer.removeListener('jogo:fechou', ouvinte);
       };
     },
+  },
+  /** A janelinha por cima do jogo: diz ao main o tamanho do que desenhou, para a janela ter o tamanho exato. */
+  sobreposicao: {
+    ajustar: (largura: number, altura: number): Promise<void> => ipcRenderer.invoke('sobreposicao:ajustar', largura, altura),
   },
   update: {
     /** `null` quando não há feed ou a versão instalada já é a mais recente. */

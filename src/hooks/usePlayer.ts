@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { comChave, get, post, urlDaApi } from '@/lib/api';
 import { queryKeys } from '@/lib/queryClient';
 import { useAuthStore } from '@/stores/authStore';
+import { useSessaoStore } from '@/stores/sessaoStore';
 import type {
   Achievement,
   ApiError,
@@ -134,11 +135,22 @@ export function useAbrirJogo() {
       const orbit = window.orbit;
       if (!orbit) throw { message: 'Abra o teste pelo app OrbitPlay para jogar.' } satisfies ApiError;
       try {
+        // O que o teste grava (para a sobreposição avisar só disso) vem da participação, que a tela já carregou.
+        const participacao = await client.ensureQueryData({
+          queryKey: queryKeys.sessionReview(build.testId),
+          queryFn: () => get<PlayerSessionReview>('/player/session-review', { testId: build.testId }),
+        });
         await orbit.jogo.abrir({
           testId: build.testId,
           participationId,
           comControle: !!build.requiresController,
           apiUrl: urlDaApi(''),
+          gravacao: {
+            tela: participacao.requiresRecording,
+            microfone: participacao.requiresMicrophone,
+            webcam: participacao.requiresWebcam,
+          },
+          segundosDecorridos: useSessaoStore.getState().segundos(),
         });
       } catch (erro) {
         // O IPC embrulha o erro do main: "Error invoking remote method 'jogo:abrir': Error: <mensagem>".
