@@ -4,9 +4,11 @@ import type {
   AuthSession,
   AuthUser,
   LoginCredentials,
+  LoginResult,
+  MfaChallenge,
   PlayerUser,
   RegisterPayload,
-  RegisterPending,
+  RegisterResult,
   StudioUser,
   UserRole,
 } from '@/types';
@@ -22,16 +24,23 @@ interface AuthState {
   status: 'idle' | 'loading' | 'authenticated' | 'error';
   error: string | null;
 
-  login: (credentials: LoginCredentials) => Promise<AuthUser>;
-  /** "Criar uma conta grátis": cria a conta e já entra, como o login. */
-  register: (payload: RegisterPayload) => Promise<AuthUser | RegisterPending>;
+  /** Entra direto, ou devolve o desafio quando a conta ligou o "MFA por E-mail". */
+  login: (credentials: LoginCredentials) => Promise<AuthUser | MfaChallenge>;
+  /** "Criar conta": a conta nasce pendente e o código vai para o e-mail. Não entra. */
+  register: (payload: RegisterPayload) => Promise<RegisterResult>;
   /**
-   * Confirma o e-mail do cadastro com o código de 6 dígitos. Só devolve a sessão: quem entra no app é
-   * `startSession`, depois de a tela mostrar "E-mail verificado!" (o desenho ainda é a janela do login).
+   * "Verificar e-mail" do cadastro. Devolve a sessão sem entrar: antes vem o
+   * cartão "E-mail verificado!", e só o "Continuar" chama `aplicarSessao`.
    */
-  verifyEmail: (email: string, code: string) => Promise<AuthSession>;
-  startSession: (session: AuthSession) => Promise<AuthUser>;
-  resendCode: (email: string) => Promise<string>;
+  verificarEmail: (email: string, code: string) => Promise<AuthSession>;
+  /** Segundo passo do login com MFA: o código certo já entra. */
+  verificarLogin: (email: string, code: string, remember: boolean) => Promise<AuthUser>;
+  /** "Reenviar código", do cadastro ou do login com MFA. */
+  reenviarCodigo: (email: string) => Promise<string>;
+  /** A sessão da API vira a sessão do app (token, perfil e "Lembrar login"). */
+  aplicarSessao: (session: AuthSession, remember: boolean) => Promise<AuthUser>;
+  /** Minha conta salvou: a conta que a API devolveu substitui a da sessão. */
+  atualizarUsuario: (user: AuthUser) => void;
   logout: () => void;
   recoverPassword: (email: string) => Promise<string>;
   /** Nova senha pelo link do e-mail (recuperação ou convite da equipe). */
@@ -49,33 +58,38 @@ interface AuthState {
 }
 
 /** Contas da administração da plataforma (OWNER/ADMIN) não têm tela no app. */
-/** Sinal interno: o cadastro foi aceito, mas falta confirmar o e-mail. */
-const PENDENTE = Symbol('cadastro-pendente');
-
 export const CONTA_SEM_APP = 'Esta conta é da administração da plataforma e não tem acesso pelo app.';
 
 export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => {
-      /** Login e cadastro terminam igual: a sessão da API vira a sessão do app. */
-      async function entrar(pedido: () => Promise<AuthSession>, remember: boolean): Promise<AuthUser> {
+      /** Pedido de conta com `status` e `error` no store: as telas de conta leem o erro daqui. */
+      async function pedir<T>(pedido: () => Promise<T>): Promise<T> {
         set({ status: 'loading', error: null });
         try {
-          const session = await pedido();
-          const role = (session.user as { role: string }).role;
-          if (role !== 'STUDIO' && role !== 'PLAYER') throw { message: CONTA_SEM_APP };
-
-          // O interceptor do axios lê o token de `tokenStorage`: localStorage só com "Lembrar login".
-          await setToken(session.token, remember);
-
-          set({ user: session.user, token: session.token, remember, status: 'authenticated', error: null });
-          return session.user;
+          const resposta = await pedido();
+          set({ status: get().user ? 'authenticated' : 'idle' });
+          return resposta;
         } catch (error) {
           const message =
-            (error as { message?: string })?.message ?? 'Não foi possível entrar. Tente novamente.';
+            (error as { message?: string })?.message ?? 'Não foi possível concluir. Tente novamente.';
           set({ status: 'error', error: message });
           throw error;
         }
+      }
+
+      async function aplicarSessao(session: AuthSession, remember: boolean): Promise<AuthUser> {
+        const role = (session.user as { role: string }).role;
+        if (role !== 'STUDIO' && role !== 'PLAYER') {
+          set({ status: 'error', error: CONTA_SEM_APP });
+          throw { message: CONTA_SEM_APP };
+        }
+
+        // No desktop o token vai para o processo main (S-03); no navegador, `tokenStorage` (localStorage só com "Lembrar login").
+        await setToken(session.token, remember);
+
+        set({ user: session.user, token: session.token, remember, status: 'authenticated', error: null });
+        return session.user;
       }
 
       return {
@@ -85,38 +99,25 @@ export const useAuthStore = create<AuthState>()(
         status: 'idle',
         error: null,
 
-        login: (credentials) =>
-          entrar(() => post<AuthSession>('/auth/login', credentials), credentials.remember ?? false),
-
-        register: async (payload) => {
-          // Com a verificação de e-mail ligada a API não devolve sessão: o cadastro segue para a tela do código.
-          let pendente: RegisterPending | null = null;
-          const usuario = await entrar(async () => {
-            const resposta = await post<AuthSession | RegisterPending>('/auth/register', payload);
-            if ('verificationRequired' in resposta) {
-              pendente = resposta;
-              throw PENDENTE;
-            }
-            return resposta;
-          }, false).catch((erro) => {
-            if (erro === PENDENTE) return null;
-            throw erro;
-          });
-          if (pendente) {
-            set({ status: 'idle', error: null });
-            return pendente;
-          }
-          return usuario as AuthUser;
+        login: async (credentials) => {
+          const resposta = await pedir(() => post<LoginResult>('/auth/login', credentials));
+          if ('mfaRequired' in resposta) return resposta;
+          return aplicarSessao(resposta, credentials.remember ?? false);
         },
 
-        verifyEmail: (email, code) => post<AuthSession>('/auth/verify-email', { email, code }),
+        register: (payload) => pedir(() => post<RegisterResult>('/auth/register', payload)),
 
-        startSession: (session) => entrar(() => Promise.resolve(session), false),
+        verificarEmail: (email, code) => pedir(() => post<AuthSession>('/auth/verify-email', { email, code })),
 
-        resendCode: async (email) => {
-          const response = await post<{ message: string }>('/auth/resend-code', { email });
-          return response.message;
-        },
+        verificarLogin: async (email, code, remember) =>
+          aplicarSessao(await pedir(() => post<AuthSession>('/auth/verify-login', { email, code, remember })), remember),
+
+        reenviarCodigo: async (email) =>
+          (await pedir(() => post<{ message: string }>('/auth/resend-code', { email }))).message,
+
+        aplicarSessao,
+
+        atualizarUsuario: (user) => set({ user }),
 
         logout: () => {
           // A API revoga o token (ele deixa de valer mesmo antes de vencer). No desktop quem o revoga é o main,
