@@ -1,12 +1,23 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
-import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import { createContext, useContext, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { AlertCircle, Check, CheckCircle2 } from 'lucide-react';
 import { BotaoJanela } from '@/components/Auth/MolduraAuth';
 import { caixaCampo } from '@/components/UI';
 import { cn } from '@/utils/helpers';
 
+/**
+ * As telas do cartão de conta (`MolduraConta`) seguem as medidas exatas dos frames do Figma (rótulos e campos em 16,
+ * ícones de 24, botão de 423×58 com texto Ubuntu 24). O que fica fora dele (o modal "Alterar senha", "Minha conta")
+ * mantém as medidas próprias; este contexto é o que separa os dois.
+ */
+const ContextoFigma = createContext(false);
+
 /** O `<input>`/`<select>` dentro da `Caixa`: sem borda própria, o texto em 14 e o placeholder cinza. */
 export const CLASSE_INPUT =
   'min-w-0 flex-1 bg-transparent text-graphic text-white outline-none placeholder:text-orbit-muted';
+
+/** O mesmo campo, com o texto em 16 dos frames do cartão de conta. */
+export const CLASSE_INPUT_16 =
+  'min-w-0 flex-1 bg-transparent text-body text-white outline-none placeholder:text-orbit-muted';
 
 /** A caixa de 46 do design system com o ícone à esquerda; `seta` põe o chevron do dropdown. */
 export function Caixa({
@@ -20,9 +31,10 @@ export function Caixa({
   seta?: boolean;
   children: ReactNode;
 }) {
+  const figma = useContext(ContextoFigma);
   return (
     <span className={cn(caixaCampo({ tone: erro ? 'negative' : 'default' }), 'relative')}>
-      <span className="shrink-0">{icone}</span>
+      <span className={cn('shrink-0', figma && '[&>*]:size-6')}>{icone}</span>
       {children}
       {seta && (
         <svg viewBox="0 0 20 20" className="pointer-events-none absolute right-4 size-5 text-white" fill="none" aria-hidden>
@@ -43,8 +55,9 @@ export function Caixa({
  * `orbit-conta`, o título vem com a seta de voltar e a ação principal fica no
  * canto de baixo à direita. Como no login, o próprio cartão arrasta a janela.
  *
- * Medidas lidas da captura dos frames (o MCP do Figma não estava disponível):
- * respiro de 40, título Montserrat Bold 28, campos de 46 em duas colunas.
+ * Medidas lidas dos frames pelo bridge do Figma (`1513:4237` a `1513:8275`): respiro de 32, título Montserrat
+ * Bold 32 a 32 do topo (seta de 24 e 36 de vão), conteúdo a partir de 115, campos de 46 em duas colunas de 426,
+ * botão de 423×58 a 32 do canto.
  */
 export function MolduraConta({
   titulo,
@@ -62,27 +75,28 @@ export function MolduraConta({
   children: ReactNode;
 }) {
   return (
-    <div className="app-drag-region relative flex h-[619px] max-h-full w-[926px] max-w-full flex-col overflow-hidden rounded-3xl bg-orbit-conta px-10 pb-8 pt-10">
+    <ContextoFigma.Provider value>
+    <div className="app-drag-region relative flex h-[619px] max-h-full w-[926px] max-w-full flex-col overflow-hidden rounded-3xl bg-orbit-conta p-8">
       <div className="absolute right-[14px] top-[9px] z-10 flex items-center gap-[9px]">
         <BotaoJanela rotulo="Minimizar" icone="janela-minimizar" onClick={() => void window.orbit?.window.minimize()} />
         <BotaoJanela rotulo="Fechar" icone="janela-fechar" onClick={() => void window.orbit?.window.close()} fechar />
       </div>
 
       {titulo && (
-        <header className="flex items-center gap-6">
+        <header className="flex items-center gap-9">
           {aoVoltar && (
             <button type="button" onClick={aoVoltar} aria-label="Voltar" className="app-no-drag shrink-0 orbit-focus-ring">
               <img src="./icons/figma/voltar.svg" alt="" className="size-6" />
             </button>
           )}
-          <h1 className="text-[28px] font-bold leading-none text-white">{titulo}</h1>
+          <h1 className="text-[32px] font-bold leading-[39px] text-white">{titulo}</h1>
         </header>
       )}
 
       <div
         className={cn(
           'app-no-drag flex min-h-0 flex-1 flex-col',
-          centralizado ? 'items-center justify-center text-center' : 'pt-8',
+          centralizado ? 'items-center justify-center text-center' : 'pt-11',
         )}
       >
         {children}
@@ -90,6 +104,7 @@ export function MolduraConta({
 
       {acao && <div className="app-no-drag flex shrink-0 justify-end pt-4">{acao}</div>}
     </div>
+    </ContextoFigma.Provider>
   );
 }
 
@@ -100,12 +115,14 @@ export function BotaoConta({
   className,
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { ocupado?: boolean }) {
+  const figma = useContext(ContextoFigma);
   return (
     <button
       type="submit"
       disabled={ocupado || props.disabled}
       className={cn(
-        'flex h-[58px] w-[426px] max-w-full shrink-0 items-center justify-center rounded-lg bg-orbit-action-wide text-subtitle font-normal text-white shadow-bevel transition-opacity disabled:opacity-60',
+        'flex h-[58px] max-w-full shrink-0 items-center justify-center rounded-lg bg-orbit-action-wide font-normal text-white shadow-bevel transition-opacity disabled:opacity-60',
+        figma ? 'w-[423px] font-label text-[24px] leading-7' : 'w-[426px] text-subtitle',
         className,
       )}
       {...props}
@@ -131,9 +148,10 @@ export function CampoConta({
   className?: string;
   children: ReactNode;
 }) {
+  const figma = useContext(ContextoFigma);
   return (
     <div className={cn('flex min-w-0 flex-col gap-1', className)}>
-      <label htmlFor={id} className="font-label text-title-s text-white">
+      <label htmlFor={id} className={cn('text-white', figma ? 'text-[16px] font-bold leading-5' : 'font-label text-title-s')}>
         {rotulo}
         {obrigatorio && <span className="text-orbit-error-l">*</span>}
       </label>
@@ -185,14 +203,16 @@ export function CartaoSucesso({
 }) {
   return (
     <MolduraConta centralizado>
-      <span className="grid size-12 place-items-center rounded-full bg-orbit-blue/15 shadow-glow" aria-hidden>
-        <span className="grid size-7 place-items-center rounded-full bg-orbit-action text-white">
-          <CheckCircle2 className="size-5" />
+      <span className="grid size-16 place-items-center rounded-full bg-orbit-blue/10" aria-hidden>
+        <span className="grid size-12 place-items-center rounded-full bg-orbit-blue/15 shadow-glow">
+          <span className="grid size-8 place-items-center rounded-full bg-orbit-action text-white">
+            <Check className="size-5" strokeWidth={3} />
+          </span>
         </span>
       </span>
-      <h1 className="pt-12 text-[28px] font-bold leading-none text-white">{titulo}</h1>
-      <p className="max-w-[560px] pt-4 text-body text-white">{texto}</p>
-      <div className="pt-10">
+      <h1 className="pt-11 text-[32px] font-bold leading-[39px] text-white">{titulo}</h1>
+      <p className="max-w-[572px] text-balance pt-4 text-subtitle leading-6 text-white">{texto}</p>
+      <div className="pt-11">
         <BotaoConta type="button" onClick={onClick}>
           {rotuloBotao}
         </BotaoConta>
