@@ -2,7 +2,7 @@ import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { CalendarDays, Globe, User } from 'lucide-react';
-import { AvisoConta, Caixa, CampoConta, CLASSE_INPUT, IconeCampo } from '@/components/Auth/MolduraConta';
+import { AvisoConta, Caixa, CampoConta, CLASSE_INPUT_16, IconeCampo } from '@/components/Auth/MolduraConta';
 import { Checkbox, Radio } from '@/components/UI';
 import { useAuth } from '@/hooks/useAuth';
 import type { RegisterPayload, TestLocation, UserRole } from '@/types';
@@ -39,14 +39,12 @@ export const esquemaDoCadastro = z
       .string()
       .min(1, 'Informe a sua data de nascimento.')
       .refine((valor) => idadeEm(valor) >= IDADE_MINIMA, `É preciso ter ${IDADE_MINIMA} anos ou mais.`),
-    location: z.enum(['BRASIL', 'EUA'], { errorMap: () => ({ message: 'Escolha o país.' }) }),
+    location: z.enum(['BRASIL', 'EUA'], { error: 'Escolha o país.' }),
     password: z
       .string()
       .refine(senhaValida, 'Use 8 ou mais caracteres com maiúscula, minúscula, número e símbolo.'),
     confirmacao: z.string().min(1, 'Repita a senha.'),
-    acceptTerms: z.literal(true, {
-      errorMap: () => ({ message: 'Aceite os Termos de Uso e a Política de Privacidade.' }),
-    }),
+    acceptTerms: z.literal(true, { error: 'Aceite os Termos de Uso e a Política de Privacidade.' }),
     marketingOptIn: z.boolean(),
   })
   .refine((valores) => valores.password === valores.confirmacao, {
@@ -107,6 +105,7 @@ export function CadastroForm({ roleInicial }: { roleInicial: Extract<UserRole, '
   });
 
   const role = watch('role');
+  const nascimento = watch('birthDate');
   const estudio = role === 'STUDIO';
 
   const onSubmit = handleSubmit(async (valores) => {
@@ -123,17 +122,17 @@ export function CadastroForm({ roleInicial }: { roleInicial: Extract<UserRole, '
       noValidate
       className="-mr-2 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-2"
     >
-      <fieldset className="flex items-center gap-4">
+      <fieldset className="flex items-center gap-3">
         <legend className="sr-only">Tipo de conta</legend>
         {(['STUDIO', 'PLAYER'] as const).map((opcao) => (
-          <label key={opcao} className="flex cursor-pointer items-center gap-2 text-graphic text-white">
+          <label key={opcao} className="flex cursor-pointer items-center gap-2 text-body text-white">
             <Radio value={opcao} checked={role === opcao} {...register('role', { onChange: clearError })} />
             {opcao === 'STUDIO' ? 'Estúdio' : 'Jogador'}
           </label>
         ))}
       </fieldset>
 
-      <div className="grid grid-cols-2 gap-x-3 gap-y-4">
+      <div className="grid grid-cols-2 gap-x-[10px] gap-y-4">
         <CampoConta
           id="cadastro-nome"
           rotulo={estudio ? 'Nome do estúdio' : 'Nome ou apelido'}
@@ -145,7 +144,7 @@ export function CadastroForm({ roleInicial }: { roleInicial: Extract<UserRole, '
               id="cadastro-nome"
               autoComplete={estudio ? 'organization' : 'nickname'}
               placeholder="Digite..."
-              className={CLASSE_INPUT}
+              className={CLASSE_INPUT_16}
               {...register('name')}
             />
           </Caixa>
@@ -163,21 +162,32 @@ export function CadastroForm({ roleInicial }: { roleInicial: Extract<UserRole, '
               type="email"
               autoComplete="email"
               placeholder="Digite..."
-              className={CLASSE_INPUT}
+              className={CLASSE_INPUT_16}
               {...register('email')}
             />
           </Caixa>
         </CampoConta>
 
         <CampoConta id="cadastro-nascimento" rotulo="Data de nascimento" obrigatorio erro={errors.birthDate?.message}>
-          <Caixa erro={!!errors.birthDate} icone={<CalendarDays className="size-5 text-white" />}>
+          <Caixa erro={!!errors.birthDate} icone={<CalendarDays className="size-5 text-white" />} seta>
+            {/*
+              O Figma desenha "Digite..." e a seta. O campo é um `<input type="date">` (digitar ou abrir o calendário):
+              vazio e sem foco, o `dd/mm/aaaa` nativo some e entra o "Digite..."; o seletor nativo vira a área da seta.
+            */}
             <input
               id="cadastro-nascimento"
               type="date"
               autoComplete="bday"
-              className={cn(CLASSE_INPUT, '[color-scheme:dark]')}
+              className={cn(
+                CLASSE_INPUT_16,
+                'peer [color-scheme:dark]',
+                '[&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-0 [&::-webkit-calendar-picker-indicator]:top-0',
+                '[&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-12 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0',
+                !nascimento && '[&:not(:focus)::-webkit-datetime-edit]:opacity-0',
+              )}
               {...register('birthDate')}
             />
+            {!nascimento && <span className="pointer-events-none absolute left-[52px] text-body text-orbit-muted peer-focus:hidden">Digite...</span>}
           </Caixa>
         </CampoConta>
 
@@ -187,7 +197,7 @@ export function CadastroForm({ roleInicial }: { roleInicial: Extract<UserRole, '
               id="cadastro-pais"
               defaultValue=""
               autoComplete="country"
-              className={cn(CLASSE_INPUT, 'appearance-none pr-6')}
+              className={cn(CLASSE_INPUT_16, 'appearance-none pr-6')}
               {...register('location')}
             >
               <option value="" disabled className="bg-orbit-bg">
@@ -209,7 +219,7 @@ export function CadastroForm({ roleInicial }: { roleInicial: Extract<UserRole, '
               type="password"
               autoComplete="new-password"
               placeholder="Digite..."
-              className={CLASSE_INPUT}
+              className={CLASSE_INPUT_16}
               {...register('password')}
             />
           </Caixa>
@@ -222,7 +232,7 @@ export function CadastroForm({ roleInicial }: { roleInicial: Extract<UserRole, '
               type="password"
               autoComplete="new-password"
               placeholder="Digite..."
-              className={CLASSE_INPUT}
+              className={CLASSE_INPUT_16}
               {...register('confirmacao')}
             />
           </Caixa>
@@ -234,7 +244,7 @@ export function CadastroForm({ roleInicial }: { roleInicial: Extract<UserRole, '
           control={control}
           name="acceptTerms"
           render={({ field }) => (
-            <label className="flex cursor-pointer items-center gap-2 text-caption text-white">
+            <label className="flex cursor-pointer items-center gap-2 text-body text-white">
               <Checkbox
                 checked={field.value === true}
                 onCheckedChange={(marcado) => field.onChange(marcado === true)}
@@ -257,7 +267,7 @@ export function CadastroForm({ roleInicial }: { roleInicial: Extract<UserRole, '
           control={control}
           name="marketingOptIn"
           render={({ field }) => (
-            <label className="flex cursor-pointer items-center gap-2 text-caption text-white">
+            <label className="flex cursor-pointer items-center gap-2 text-body text-white">
               <Checkbox checked={field.value} onCheckedChange={(marcado) => field.onChange(marcado === true)} />
               Quero receber novidades, conteúdos e atualizações da OrbitPlay.
             </label>

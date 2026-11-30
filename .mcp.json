@@ -6,7 +6,7 @@
     },
     "figma-bridge": {
       "command": "npx",
-      "args": ["-y", "@gethopp/figma-mcp-bridge"]
+      "args": ["-y", "@gethopp/figma-mcp-bridge@0.0.27"]
     }
   }
 }

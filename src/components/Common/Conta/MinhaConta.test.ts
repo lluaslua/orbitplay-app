@@ -1,10 +1,11 @@
 import { expect, it } from 'vitest';
-import { accounts } from '@/mocks/fixtures/players.json';
+import contas from '@/test/fixtures/contas.json';
 import type { AuthUser, StudioUser } from '@/types';
 import { problemaDaFoto } from './FotoPerfil';
 import { esquemaMinhaConta, payloadDaConta, valoresDaConta } from './MinhaConta';
 
-const [estudio, tester] = accounts.map((conta) => conta.user as AuthUser) as [StudioUser, AuthUser];
+const estudio = contas.studio as StudioUser;
+const tester = contas.player as AuthUser;
 const estudioSemGestao: StudioUser = { ...estudio, studio: { ...estudio.studio, permission: 'EDIT' } };
 
 it('o jogador não manda os campos do estúdio', () => {

@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { comChave, get, post } from '@/lib/api';
+import { comChave, get, getLista, post } from '@/lib/api';
 import { queryKeys } from '@/lib/queryClient';
 import type { PaymentMethod, PaymentOrder, Playtest, TestDraft } from '@/types';
 
 export function useTests(gameId?: string) {
   return useQuery({
     queryKey: queryKeys.tests(gameId),
-    queryFn: () => get<Playtest[]>('/tests', gameId ? { gameId } : undefined),
+    queryFn: () => getLista<Playtest>('/tests', gameId ? { gameId } : undefined),
   });
 }
 

@@ -17,7 +17,7 @@ const loginSchema = z.object({
     .string()
     .min(1, 'Informe a sua senha.')
     .min(6, 'A senha precisa ter pelo menos 6 caracteres.'),
-  remember: z.boolean().default(false),
+  remember: z.boolean(),
 });
 
 export type LoginFormValues = z.infer<typeof loginSchema>;

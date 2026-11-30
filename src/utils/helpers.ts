@@ -199,6 +199,7 @@ export function isElectron(): boolean {
 export function senhaValida(senha: string): boolean {
   return (
     senha.length >= 8 &&
+    senha.length <= 128 &&
     /\d/.test(senha) &&
     /[^A-Za-z0-9]/.test(senha) &&
     /[a-z]/.test(senha) &&

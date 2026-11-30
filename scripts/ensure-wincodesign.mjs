@@ -19,7 +19,8 @@
  * Roda sozinho no `build:win`. Em macOS e Linux não faz nada.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const VERSION = '2.6.0';
@@ -46,6 +47,15 @@ if (existsSync(path.join(target, 'rcedit-x64.exe'))) {
 const archive = path.join(cacheRoot, `winCodeSign-${VERSION}.7z`);
 mkdirSync(cacheRoot, { recursive: true });
 
+/**
+ * SHA-256 do `winCodeSign-2.6.0.7z`, fixado aqui (auditoria S-11): o pacote traz o `rcedit`, que roda durante o
+ * build, então uma release adulterada ou um cache envenenado injetaria binário no instalador. O GitHub não publica
+ * hash para esse arquivo; este valor veio de dois downloads independentes que deram o mesmo resultado.
+ * Ao subir `VERSION`, recalcule com `sha256sum` e troque aqui.
+ */
+const SHA256_ESPERADO = 'cdaec7154dda7cc31f88d886e2489379a0625a737d610b5ae7f62a12f16743a4';
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
 if (!existsSync(archive)) {
   console.log(`winCodeSign ${VERSION}: baixando...`);
   const response = await fetch(URL);
@@ -53,17 +63,33 @@ if (!existsSync(archive)) {
     console.error(`Falha ao baixar winCodeSign: HTTP ${response.status}`);
     process.exit(1);
   }
-  writeFileSync(archive, Buffer.from(await response.arrayBuffer()));
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (sha256(bytes) !== SHA256_ESPERADO) {
+    console.error('Checksum do winCodeSign não confere: o arquivo baixado não é o esperado. Nada foi gravado.');
+    process.exit(1);
+  }
+  writeFileSync(archive, bytes);
 }
 
-const sevenZip = path.join(
-  process.cwd(),
-  'node_modules',
-  '7zip-bin',
-  'win',
-  process.arch === 'arm64' ? 'arm64' : 'x64',
-  '7za.exe',
-);
+// O arquivo em cache também é conferido: é ele que o 7z vai extrair e o build vai executar.
+if (sha256(readFileSync(archive)) !== SHA256_ESPERADO) {
+  console.error(`O ${archive} não confere com o checksum esperado (cache corrompido ou adulterado). Apague-o e rode de novo.`);
+  process.exit(1);
+}
+
+// O extrator 7z vem de uma dependência transitiva que mudou de pacote entre versões do electron-builder:
+// usa o primeiro que existir (`7zip-bin` ou o 7z que acompanha o `electron-winstaller`).
+const arq = process.arch === 'arm64' ? 'arm64' : 'x64';
+const candidatos = [
+  path.join(process.cwd(), 'node_modules', '7zip-bin', 'win', arq, '7za.exe'),
+  path.join(process.cwd(), 'node_modules', 'electron-winstaller', 'vendor', `7z-${arq}.exe`),
+  path.join(process.cwd(), 'node_modules', 'electron-winstaller', 'vendor', '7z.exe'),
+];
+const sevenZip = candidatos.find((caminho) => existsSync(caminho));
+if (!sevenZip) {
+  console.error('Nenhum extrator 7z encontrado em node_modules (7zip-bin ou electron-winstaller).');
+  process.exit(1);
+}
 
 console.log(`winCodeSign ${VERSION}: extraindo sem a pasta darwin...`);
 execFileSync(sevenZip, ['x', archive, `-o${target}`, '-xr!darwin*', '-y'], { stdio: 'inherit' });

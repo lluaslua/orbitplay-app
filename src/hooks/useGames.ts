@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { EntradaDeAcesso } from '@/components/Studio/GameCreation/useNovoJogoDraft';
-import { get, patch, post, put } from '@/lib/api';
+import { get, getLista, patch, post, put } from '@/lib/api';
 import { queryKeys } from '@/lib/queryClient';
 import type { CatalogTab, CreateGamePayload, Game } from '@/types';
 
@@ -20,7 +20,7 @@ export function useGames(studioId?: string, filtros?: { aba?: CatalogTab; busca?
     queryKey: comFiltro
       ? ([...queryKeys.games(studioId), filtros?.aba ?? null, filtros?.busca ?? ''] as const)
       : queryKeys.games(studioId),
-    queryFn: () => get<Game[]>('/games', Object.keys(params).length ? params : undefined),
+    queryFn: () => getLista<Game>('/games', Object.keys(params).length ? params : undefined),
   });
 }
 

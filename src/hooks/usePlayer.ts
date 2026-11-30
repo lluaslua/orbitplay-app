@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { comChave, get, post, urlDaApi } from '@/lib/api';
 import { queryKeys } from '@/lib/queryClient';
 import { useAuthStore } from '@/stores/authStore';
-import { getToken } from '@/lib/tokenStorage';
 import type {
   Achievement,
   ApiError,
@@ -138,10 +137,8 @@ export function useAbrirJogo() {
         await orbit.jogo.abrir({
           testId: build.testId,
           participationId,
-          fileName: build.fileName,
           comControle: !!build.requiresController,
           apiUrl: urlDaApi(''),
-          token: getToken() ?? '',
         });
       } catch (erro) {
         // O IPC embrulha o erro do main: "Error invoking remote method 'jogo:abrir': Error: <mensagem>".

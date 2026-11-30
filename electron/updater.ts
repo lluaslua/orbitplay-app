@@ -1,5 +1,6 @@
 import { app, shell } from 'electron';
 import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { appendFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -28,6 +29,14 @@ import os from 'node:os';
  * assinatura, sem download incremental, sem instalação silenciosa.
  */
 const FEED_DIR = process.env.ORBITPLAY_FEED ?? path.join(os.homedir(), 'OrbitPlayFeed');
+
+/**
+ * O feed local só existe em desenvolvimento. No app instalado ele fica desligado:
+ * a pasta é gravável por qualquer processo do usuário e não há assinatura de código,
+ * então quem escrevesse nela faria o app oferecer um .exe qualquer (auditoria S-04).
+ * Quem usa o app instalado reinstala a mão a versão nova.
+ */
+const feedAtivo = () => !app.isPackaged;
 
 export interface UpdateInfo {
   version: string;
@@ -68,6 +77,7 @@ async function log(message: string) {
 
 /** Devolve a versão disponível, ou `null` se não há feed nem novidade. */
 export async function getAvailableUpdate(): Promise<UpdateInfo | null> {
+  if (!feedAtivo()) return null;
   const current = app.getVersion();
 
   try {
@@ -101,6 +111,7 @@ export async function getAvailableUpdate(): Promise<UpdateInfo | null> {
  * Só deve ser chamado a partir de uma ação explícita do usuário na interface.
  */
 export async function runInstaller(file: string): Promise<string | null> {
+  if (!feedAtivo()) return 'A atualização automática está desligada neste app. Instale a nova versão manualmente.';
   // O renderer só diz "instalar": o que abre é o arquivo que o feed anuncia, nunca um caminho dele.
   // Antes, `file` ia direto para `shell.openPath` — um nome como `..\\..\\x.exe` executava qualquer programa.
   const anunciado = await readFile(path.join(FEED_DIR, 'latest.json'), 'utf8')
@@ -114,12 +125,17 @@ export async function runInstaller(file: string): Promise<string | null> {
   if (!valido) return 'Instalador não reconhecido pelo feed de atualização.';
 
   const installer = path.join(FEED_DIR, nome);
-  if (anunciado?.sha256) {
-    const atual = createHash('sha256').update(await readFile(installer)).digest('hex');
-    if (atual.toLowerCase() !== anunciado.sha256.toLowerCase()) {
-      await log(`instalador ${nome} com hash diferente do feed: recusado`);
-      return 'O instalador não confere com o publicado (SHA-256). Atualização recusada.';
-    }
+  // O hash é obrigatório: feed sem ele não abre instalador nenhum. (Feed e instalador ficam na mesma pasta,
+  // então isto pega arquivo corrompido ou trocado sozinho — contra quem escreve na pasta, só assinatura de código resolve.)
+  if (!anunciado?.sha256 || !/^[a-f0-9]{64}$/i.test(anunciado.sha256)) {
+    await log(`latest.json sem sha256 válido: instalador ${nome} recusado`);
+    return 'O feed não informa o SHA-256 do instalador. Atualização recusada; publique de novo com `npm run release`.';
+  }
+  const hash = createHash('sha256');
+  for await (const parte of createReadStream(installer)) hash.update(parte);
+  if (hash.digest('hex').toLowerCase() !== anunciado.sha256.toLowerCase()) {
+    await log(`instalador ${nome} com hash diferente do feed: recusado`);
+    return 'O instalador não confere com o publicado (SHA-256). Atualização recusada.';
   }
   const error = await shell.openPath(installer);
 

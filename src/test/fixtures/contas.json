@@ -1,0 +1,45 @@
+{
+  "studio": {
+    "id": "studio-001",
+    "name": "Blackstar games",
+    "email": "studio@orbitplay.com",
+    "role": "STUDIO",
+    "status": "ACTIVE",
+    "createdAt": "2026-01-15T10:00:00.000Z",
+    "studio": {
+      "studioId": "studio-001",
+      "permission": "MANAGE",
+      "organization": "Blackstar games",
+      "cnpj": "12.345.678/0001-90",
+      "website": "https://blackstargames.gg",
+      "totalGames": 2,
+      "balance": 1250000
+    }
+  },
+  "player": {
+    "id": "player-001",
+    "name": "Guilherme Hoffmann",
+    "email": "player@orbitplay.com",
+    "role": "PLAYER",
+    "status": "ACTIVE",
+    "createdAt": "2026-03-08T19:30:00.000Z",
+    "player": {
+      "level": 14,
+      "xp": 4500,
+      "xpToNextLevel": 5000,
+      "balance": 18045,
+      "pendingBalance": 15000,
+      "completedSessions": 32,
+      "rating": 9.8,
+      "rankPosition": 14,
+      "badges": [
+        "ach-001",
+        "ach-002",
+        "ach-004"
+      ],
+      "tier": "ELITE",
+      "achievementsCount": 144,
+      "hoursPlayed": 588
+    }
+  }
+}

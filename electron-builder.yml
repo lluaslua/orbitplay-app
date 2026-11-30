@@ -13,6 +13,20 @@ files:
 
 asar: true
 
+# O link do e-mail de recuperação de senha abre o app por orbitplay:// (a API serve a página que redireciona).
+protocols:
+  - name: OrbitPlay
+    schemes:
+      - orbitplay
+
+# Fuses: o executável do OrbitPlay não serve de interpretador Node assinado nem aceita
+# NODE_OPTIONS/--inspect, e só carrega o app de dentro do app.asar.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+
 win:
   target:
     - target: nsis
@@ -37,6 +51,8 @@ mac:
         - x64
         - arm64
   category: public.app-category.developer-tools
+  # Runtime reforçado (S-07): exigido para notarizar. A notarização em si pede conta Apple Developer (ver README).
+  hardenedRuntime: true
   artifactName: OrbitPlay-${version}-${arch}.${ext}
 
 linux:

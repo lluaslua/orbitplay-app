@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { AvisoConta, BotaoConta, Caixa, CampoConta, CLASSE_INPUT, IconeCampo, MolduraConta } from '@/components/Auth/MolduraConta';
+import { AvisoConta, BotaoConta, Caixa, CampoConta, CLASSE_INPUT_16, IconeCampo, MolduraConta } from '@/components/Auth/MolduraConta';
 import { useAuth } from '@/hooks/useAuth';
 import type { UserRole } from '@/types';
 import { ROUTES } from '@/utils/constants';
@@ -55,14 +55,14 @@ export default function EsqueciSenhaPage() {
         </BotaoConta>
       }
     >
-      <form id={ID_FORM} onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
-        <p className="text-graphic text-white">
+      <form id={ID_FORM} onSubmit={onSubmit} noValidate className="flex flex-col gap-11">
+        <p className="text-subtitle leading-6 text-white">
           Informe o e-mail cadastrado e enviaremos as instruções para criar uma nova senha.
         </p>
 
         <CampoConta id="esqueci-email" rotulo="E-mail profissional" obrigatorio erro={errors.email?.message} className="w-[426px] max-w-full">
           <Caixa erro={!!errors.email} icone={<IconeCampo nome="login-mail" />}>
-            <input id="esqueci-email" type="email" autoComplete="email" placeholder="Digite..." className={CLASSE_INPUT} {...register('email')} />
+            <input id="esqueci-email" type="email" autoComplete="email" placeholder="Digite..." className={CLASSE_INPUT_16} {...register('email')} />
           </Caixa>
         </CampoConta>
 

@@ -1,6 +1,6 @@
 # OrbitPlay — MVP de front-end
 
-Plataforma de playtesting em tempo real para estúdios de games. **Front-end apenas, com dados mockados** — nenhuma requisição sai da máquina.
+Plataforma de playtesting em tempo real para estúdios de games. App desktop (Electron) que fala com a `orbitplay-api`: **não há dados mockados** — suba a API antes (`npm run start:dev` na pasta dela) e o Postgres local (`npm run db:up`).
 
 ## Rodar
 
@@ -48,7 +48,9 @@ O ícone vem de `build/icon.png`, gerado por `node build/make-icon.mjs` (desenha
 npm run release
 ```
 
-Sobe a versão (patch), empacota e publica em `~/OrbitPlayFeed`. Da próxima vez que você abrir o app instalado, aparece uma faixa no topo com a versão nova e um botão para atualizar.
+Sobe a versão (patch), empacota e publica em `~/OrbitPlayFeed`.
+
+> **O feed local só funciona em desenvolvimento** (`npm run dev:electron`), onde aparece a faixa com a versão nova. No **app instalado ele está desligado**: sem assinatura de código, uma pasta gravável por qualquer programa do usuário seria um caminho para executar um instalador falso (auditoria S-04). Para atualizar o app instalado, rode o instalador novo por cima.
 
 Como funciona: `scripts/publish-local.mjs` escreve um `latest.json` ao lado do instalador; ao abrir, o app compara com a própria versão. Sem servidor, sem conta, sem rede. Para apontar para outra pasta, use a variável `ORBITPLAY_FEED`.
 
@@ -66,20 +68,27 @@ O electron-builder baixa o pacote `winCodeSign` para pegar o `rcedit`, que grava
 
 **A pegadinha:** o cache fica em `Cache\winCodeSign\2.6.0` — só a versão, **sem** o prefixo `winCodeSign-` que aparece na URL de download. Pré-extrair usando o nome da URL não adianta: o app-builder ignora a pasta e baixa tudo de novo.
 
+O script também confere o **SHA-256** do `.7z` (download e cache) antes de extrair (auditoria S-11): se não bater, o build para. Ao subir a versão do `winCodeSign`, recalcule o hash e troque `SHA256_ESPERADO` no script.
+
+### Assinatura de código (auditoria S-07)
+
+O instalador **sai sem assinatura**, e o Windows SmartScreen mostra "editor desconhecido" (clique em *Mais informações → Executar assim mesmo*). Os Electron Fuses já estão ligados (`electron-builder.yml`). Assinar exige um certificado de uma autoridade reconhecida; certificado autoassinado não resolve, porque o SmartScreen continua avisando. O electron-builder assina sozinho quando as variáveis existem, sem mudar nenhum arquivo:
+
+```powershell
+$env:CSC_LINK = "C:\caminho\certificado.pfx"      # ou base64 do .pfx
+$env:CSC_KEY_PASSWORD = "senha-do-certificado"
+npm run build:win
+```
+
+Caminhos para obter o certificado: pago (certificado de assinatura OV/EV, ou Azure Trusted Signing, cerca de US$ 10/mês) ou gratuito pela **SignPath Foundation**, que assina projetos de código aberto aprovados (exige repositório público com licença open source reconhecida, como a MIT). O certificado e a senha nunca entram no git. No macOS, `hardenedRuntime` já está ligado; para notarizar é preciso uma conta Apple Developer (US$ 99/ano) e as variáveis `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` e `APPLE_TEAM_ID`.
+
 ## Stack
 
 React 18 · TypeScript · Vite 6 · Electron 44 · Tailwind 3 · Zustand · TanStack Query · React Hook Form + Zod · Recharts · Radix UI · Axios · Vitest
 
-## Como os dados mockados funcionam
+## De onde vêm os dados
 
-Uma única tabela de rotas (`src/mocks/routes.ts`) alimenta dois consumidores:
-
-- **`handlers.ts`** → MSW, quando o app roda no browser
-- **`adapter.ts`** → adapter do Axios, que funciona também no Electron
-
-O adapter existe por um motivo concreto: no Electron a página roda em `file://`, onde **service worker não registra** — o MSW sozinho não funcionaria no executável. As duas vias respondem idêntico porque partem da mesma tabela.
-
-Trocar para um backend real é `VITE_USE_MOCKS=false` no `.env.local`; nenhum hook ou tela muda.
+Tudo vem da `orbitplay-api`, no endereço de `VITE_API_URL` (padrão `http://localhost:3333/api`, em `.env.local`). Não existe camada de mock: o fluxo de desenvolvimento é a API local com o seed (`npm run db:seed` na API), com as contas de demonstração do README dela. Os testes unitários do app usam uma API falsa mínima só deles (`src/test/apiFalsa.ts`).
 
 ## Design system
 
@@ -109,7 +118,6 @@ src/
   pages/           as 20 telas, carregadas sob demanda
   hooks/           TanStack Query por domínio
   stores/          Zustand: auth, games, testes
-  mocks/           fixtures, banco em memória, rotas, MSW e adapter
   types/           contratos compartilhados com o backend futuro
   utils/           paleta, constantes e helpers
 ```
@@ -127,3 +135,11 @@ Telas sem frame no Figma foram removidas a pedido — `Novo Jogo` e a `Central d
 Página `Design` (`1:71`), cluster de 1920px. O cluster de 1440px é iteração anterior e a página `Slide` é apresentação — ambos fora do escopo.
 
 Ao listar as páginas do arquivo, o MCP oficial devolve só `Cover + Logo` e `Design System`, **omitindo `Design`**. Ele enxerga a página normalmente quando recebe o nodeId; é só a listagem que mente. Para enumerar páginas, use o `figma-bridge`, que lê o documento vivo pelo plugin.
+
+## Sessão e armazenamento no navegador
+
+- **No app desktop o renderer não tem o token.** Ele vive no processo main (`electron/token.ts`): em memória e, com "Lembrar login", cifrado pelo sistema (`safeStorage`). O renderer manda um marcador no `Authorization` e o main o troca pelo token de verdade em `onBeforeSendHeaders`, só para a API configurada. Downloads e abertura do jogo usam o token do main, e é o main quem busca o nome e o hash da build na API. No logout o main revoga o token na API e o esquece.
+- No navegador (sem Electron) o token fica no `localStorage` (com "Lembrar login") ou no `sessionStorage`.
+- O perfil (papel, saldo, dados pessoais) não é guardado no navegador: ao abrir, o app o busca em `/auth/me`.
+- O rascunho do teste (com imagens do A/B) fica no IndexedDB (`src/lib/idbStorage.ts`).
+- `npm run lint` roda o ESLint (typescript-eslint e regras de hooks).

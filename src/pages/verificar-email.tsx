@@ -46,7 +46,7 @@ export default function VerificarEmailPage() {
           </>
         }
         rotuloBotao="Continuar"
-        onClick={() => aplicarSessao(sessao)}
+        onClick={() => void aplicarSessao(sessao)}
       />
     );
   }
@@ -94,14 +94,15 @@ export default function VerificarEmailPage() {
         </BotaoConta>
       }
     >
-      <form id={ID_FORM} onSubmit={enviar} noValidate className="flex flex-col gap-4">
-        <p className="max-w-[640px] text-graphic text-white">
+      <form id={ID_FORM} onSubmit={enviar} noValidate className="flex flex-col">
+        <p className="text-subtitle leading-6 text-white">
           Enviamos um código de 6 dígitos para {mascararEmail(email)}.{' '}
           {modo === 'login'
             ? 'Digite o código abaixo para confirmar que é você e entrar na sua conta.'
             : 'Digite o código abaixo para confirmar seu endereço de e-mail e concluir o cadastro.'}
         </p>
 
+        <div className="mt-7">
         <CodigoVerificacao
           valor={codigo}
           onChange={(novo) => {
@@ -111,10 +112,11 @@ export default function VerificarEmailPage() {
           invalido={!!error}
           desabilitado={isLoading}
         />
+        </div>
 
-        <p className="text-graphic text-white">O código expira em 10 minutos.</p>
+        <p className="mt-[18px] text-subtitle leading-6 text-white">O código expira em 10 minutos.</p>
 
-        <p className="flex items-center gap-2 text-caption text-white">
+        <p className="mt-4 flex items-center gap-2 text-body text-white">
           Não recebeu o código?
           <button
             type="button"
@@ -127,8 +129,8 @@ export default function VerificarEmailPage() {
           </button>
         </p>
 
-        {error && <AvisoConta tom="erro">{error}</AvisoConta>}
-        {reenvio && !error && <AvisoConta tom="ok">{reenvio}</AvisoConta>}
+        {error && <div className="mt-4"><AvisoConta tom="erro">{error}</AvisoConta></div>}
+        {reenvio && !error && <div className="mt-4"><AvisoConta tom="ok">{reenvio}</AvisoConta></div>}
       </form>
     </MolduraConta>
   );

@@ -58,7 +58,7 @@ export function CodigoVerificacao({
   }
 
   return (
-    <div className="flex gap-[15px]" role="group" aria-label="Código de verificação">
+    <div className="flex gap-3" role="group" aria-label="Código de verificação">
       {Array.from({ length: TAMANHO_CODIGO }, (_, indice) => (
         <input
           key={indice}
@@ -72,13 +72,14 @@ export function CodigoVerificacao({
           inputMode="numeric"
           autoComplete={indice === 0 ? 'one-time-code' : 'off'}
           maxLength={TAMANHO_CODIGO}
+          placeholder="·"
           disabled={desabilitado}
           aria-label={`Dígito ${indice + 1}`}
           aria-invalid={invalido}
           className={cn(
-            'size-10 rounded-lg border-2 bg-white text-center text-h3 text-orbit-dark outline-none transition-colors',
-            'focus:border-orbit-blue disabled:opacity-60',
-            invalido ? 'border-orbit-error' : 'border-white',
+            'h-[42px] w-[43px] rounded-xl border-2 bg-white text-center text-h3 text-orbit-dark outline-none transition-colors',
+            'placeholder:font-bold placeholder:text-orbit-muted focus:border-orbit-blue disabled:opacity-60',
+            invalido ? 'border-orbit-error' : 'border-[#a0a3a9]',
           )}
         />
       ))}

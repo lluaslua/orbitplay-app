@@ -24,7 +24,6 @@ export const STORAGE_KEYS = {
   user: 'orbitplay:user',
   remember: 'orbitplay:remember',
   testDraft: 'orbitplay:test-draft',
-  gameImages: 'orbitplay:game-images',
 } as const;
 
 export const ROUTES = {

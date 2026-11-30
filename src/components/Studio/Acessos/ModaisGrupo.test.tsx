@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { get } from '@/lib/api';
-import { users } from '@/mocks/fixtures/acessos.json';
+import { users } from '@/test/fixtures/acessos.json';
 import { entrarComo, renderizarComProvedores } from '@/test/provedores';
 import type { AccessGroup, AccessOverview, AccessUser } from '@/types';
 import { AdicionarMembrosModal, NovoGrupoModal, RenomearGrupoModal } from './ModaisGrupo';

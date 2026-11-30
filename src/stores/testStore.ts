@@ -8,6 +8,7 @@ import type {
   TestDraft,
   TestModel,
 } from '@/types';
+import { idbStorage } from '@/lib/idbStorage';
 import { STORAGE_KEYS } from '@/utils/constants';
 import { uid } from '@/utils/helpers';
 
@@ -69,7 +70,7 @@ export function perguntaValida(pergunta: FormQuestion): boolean {
 }
 
 /** Chave do rascunho para o `Idempotency-Key`: criar e pagar o mesmo teste não duplica. */
-const novaChave = () => uid('rascunho');
+const novaChave = () => `rascunho-${crypto.randomUUID()}`;
 
 /**
  * Fecha a conta da compra: `(base + perfil + impulso) × quantidade`.
@@ -319,7 +320,8 @@ export const useTestStore = create<TestState>()(
     }),
     {
       name: STORAGE_KEYS.testDraft,
-      storage: createJSONStorage(() => localStorage),
+      // O rascunho leva imagens (A/B) em data URL: vai para o IndexedDB, não para o localStorage de ~5 MB.
+      storage: createJSONStorage(() => idbStorage),
       // O progresso do upload nao sobrevive ao reload: a build precisa ser reenviada.
       partialize: (state) => ({
         draft: state.draft,

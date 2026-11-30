@@ -95,12 +95,13 @@ export function useAuth() {
 
   /** O "Continuar" de "E-mail verificado!": a sessão guardada pela tela vira a sessão do app. */
   const aplicarSessao = useCallback(
-    (session: AuthSession) => {
-      const conta = aplicarSessaoAction(session, false);
+    async (session: AuthSession) => {
+      const conta = await aplicarSessaoAction(session, false);
       navigate(homeFor(conta.role), { replace: true });
     },
     [aplicarSessaoAction, navigate, homeFor],
   );
+
 
   const logout = useCallback(() => {
     logoutAction();

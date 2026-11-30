@@ -43,7 +43,7 @@ it('verificar o e-mail devolve a sessão sem entrar; aplicar a sessão é que en
   expect(vi.mocked(post).mock.calls[0]).toEqual(['/auth/verify-email', { email: 'ana@x.com', code: '123456' }]);
   expect(useAuthStore.getState().user).toBeNull();
 
-  useAuthStore.getState().aplicarSessao(session, false);
+  await useAuthStore.getState().aplicarSessao(session, false);
   expect(useAuthStore.getState()).toMatchObject({ token: 'token-novo', status: 'authenticated' });
   // Sem "Lembrar login" o token fica só na sessão do navegador (não em localStorage).
   expect(sessionStorage.getItem(STORAGE_KEYS.token)).toBe('token-novo');
@@ -96,4 +96,11 @@ it('sessão recusada pela API sai da conta', async () => {
   window.dispatchEvent(new Event(SESSAO_EXPIRADA));
 
   expect(useAuthStore.getState()).toMatchObject({ user: null, token: null });
+});
+
+it('reenviar o código devolve a mensagem da API', async () => {
+  vi.mocked(post).mockResolvedValueOnce({ message: 'Se existir um cadastro, enviaremos um novo código.' });
+
+  expect(await useAuthStore.getState().reenviarCodigo('ana@x.com')).toBe('Se existir um cadastro, enviaremos um novo código.');
+  expect(vi.mocked(post).mock.calls[0]).toEqual(['/auth/resend-code', { email: 'ana@x.com' }]);
 });

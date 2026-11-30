@@ -23,7 +23,7 @@ export function SkeletonTable({ rows = 5 }: { rows?: number }) {
   return (
     <div className="space-y-2">
       {Array.from({ length: rows }).map((_, index) => (
-        <Skeleton key={index} className="h-12 w-full" />
+        <Skeleton key={`linha-${index}`} className="h-12 w-full" />
       ))}
     </div>
   );

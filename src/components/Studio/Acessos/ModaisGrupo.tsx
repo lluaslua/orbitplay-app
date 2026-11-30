@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Eye } from 'lucide-react';
 import { Input } from '@/components/UI';
 import { RotuloObrigatorio } from './RotuloObrigatorio';
@@ -31,7 +31,9 @@ function useSelecao(iniciais: string[]) {
     });
   }
 
-  return { selecionados, alternar, redefinir: (ids: string[]) => setSelecionados(new Set(ids)) };
+  const redefinir = useCallback((ids: string[]) => setSelecionados(new Set(ids)), []);
+
+  return { selecionados, alternar, redefinir };
 }
 
 export function NovoGrupoModal({
@@ -101,10 +103,11 @@ export function AdicionarMembrosModal({
   const atualizar = useAtualizarGrupo();
   const { selecionados, alternar, redefinir } = useSelecao([]);
 
+  // Chave estável: refaz a seleção quando os membros mudam, não só quando muda o grupo.
+  const idsDosMembros = grupo?.members.map((membro) => membro.id).join(',') ?? '';
   useEffect(() => {
-    redefinir(grupo?.members.map((membro) => membro.id) ?? []);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [grupo?.id]);
+    redefinir(idsDosMembros ? idsDosMembros.split(',') : []);
+  }, [idsDosMembros, redefinir]);
 
   return (
     <ModalAcessos

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -9,7 +9,7 @@ import {
   Caixa,
   CampoConta,
   CartaoSucesso,
-  CLASSE_INPUT,
+  CLASSE_INPUT_16,
   IconeCampo,
   MolduraConta,
 } from '@/components/Auth/MolduraConta';
@@ -43,8 +43,16 @@ const ID_FORM = 'form-nova-senha';
  * frame traz (parece cópia do cartão anterior). Fica igual até o design revisar.
  */
 export default function RedefinirSenhaPage() {
-  const [params] = useSearchParams();
-  const token = params.get('token') ?? '';
+  const [params, setParams] = useSearchParams();
+  // O token fica só em memória: a URL é limpa assim que ele chega (histórico, capturas de tela e relatórios de erro).
+  // Um link novo com a tela já aberta (outro e-mail de recuperação) troca o token em vez de manter o antigo.
+  const [token, setToken] = useState(() => params.get('token') ?? '');
+  useEffect(() => {
+    const recebido = params.get('token');
+    if (!recebido) return;
+    setToken(recebido);
+    setParams({}, { replace: true });
+  }, [params, setParams]);
   const { resetPassword } = useAuth();
   const navigate = useNavigate();
   const [salva, setSalva] = useState(false);
@@ -89,18 +97,18 @@ export default function RedefinirSenhaPage() {
         )
       }
     >
-      <form id={ID_FORM} onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
-        <p className="text-graphic text-white">
+      <form id={ID_FORM} onSubmit={onSubmit} noValidate className="flex flex-col gap-11">
+        <p className="text-subtitle leading-6 text-white">
           Informe o e-mail cadastrado e enviaremos as instruções para criar uma nova senha.
         </p>
 
         {!token ? (
           <AvisoConta tom="erro">Este link está incompleto. Peça um novo em “Esqueci minha senha”.</AvisoConta>
         ) : (
-          <div className="grid grid-cols-2 gap-x-3">
+          <div className="grid grid-cols-2 gap-x-6">
             <CampoConta id="nova-senha" rotulo="Nova senha" obrigatorio erro={errors.password?.message}>
               <Caixa erro={!!errors.password} icone={<IconeCampo nome="login-key" />}>
-                <input id="nova-senha" type="password" autoComplete="new-password" placeholder="Digite..." className={CLASSE_INPUT} {...register('password')} />
+                <input id="nova-senha" type="password" autoComplete="new-password" placeholder="Digite..." className={CLASSE_INPUT_16} {...register('password')} />
               </Caixa>
             </CampoConta>
             <CampoConta id="confirmar-nova-senha" rotulo="Confirmar nova senha" obrigatorio erro={errors.confirmacao?.message}>
@@ -110,7 +118,7 @@ export default function RedefinirSenhaPage() {
                   type="password"
                   autoComplete="new-password"
                   placeholder="Digite..."
-                  className={CLASSE_INPUT}
+                  className={CLASSE_INPUT_16}
                   {...register('confirmacao')}
                 />
               </Caixa>

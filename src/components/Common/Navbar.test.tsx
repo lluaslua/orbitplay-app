@@ -2,11 +2,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
-import { accounts } from '@/mocks/fixtures/players.json';
+import contas from '@/test/fixtures/contas.json';
 import type { AuthUser } from '@/types';
 import { Navbar } from './Navbar';
 
-const [estudio, tester] = accounts.map((conta) => conta.user as AuthUser);
+const estudio = contas.studio as AuthUser;
+const tester = contas.player as AuthUser;
 
 /** Expõe para onde o menu navegou. */
 function RotaAtual() {

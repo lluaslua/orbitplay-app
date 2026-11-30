@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { patch } from '@/lib/api';
+import { reiniciarApiFalsa } from '@/test/apiFalsa';
 import { Provedores, entrarComo } from '@/test/provedores';
 import { useAcessos, useAtualizarUsuario, useExcluirGrupo } from './useAcessos';
 
@@ -11,7 +12,10 @@ vi.mock('@/lib/api', async (importOriginal) => {
 });
 
 // As rotas de acessos só respondem ao estúdio.
-beforeEach(() => entrarComo('STUDIO'));
+beforeEach(() => {
+  reiniciarApiFalsa();
+  entrarComo('STUDIO');
+});
 
 it('toda ação recarrega a lista de acessos', async () => {
   const { result } = renderHook(() => ({ lista: useAcessos(), excluir: useExcluirGrupo() }), {

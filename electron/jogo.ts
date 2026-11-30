@@ -1,11 +1,13 @@
 import { BrowserWindow, net, powerMonitor, type WebContents } from 'electron';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createReadStream, existsSync } from 'node:fs';
 import { mkdir, readdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { pastaDasBuilds } from './builds';
+import { buscarBuildPublicada, pastaDasBuilds } from './builds';
 import { urlDaApi } from './seguranca';
+import { tokenDaSessao } from './token';
 
 /**
  * O jogo do teste aberto pelo app (Tela 17).
@@ -23,12 +25,10 @@ import { urlDaApi } from './seguranca';
 export interface PedidoDeJogo {
   testId: string;
   participationId: string;
-  fileName: string;
   /** "Jogável com controle": o controle não conta como uso do computador, então o ocioso não desconta. */
   comControle: boolean;
-  /** A base da API (`VITE_API_URL`) e o token do tester, como no download. */
+  /** A base da API (`VITE_API_URL`), como no download. O token é do main (`token.ts`), nunca do renderer. */
   apiUrl: string;
-  token: string;
 }
 
 const TICK_MS = 5_000;
@@ -39,6 +39,14 @@ const OCIOSO_SEGUNDOS = 60;
 const MAX_POR_BATIDA = 3600;
 /** Executáveis que acompanham o jogo mas não são ele: o relatório de travamento e os instaladores. */
 const NAO_E_O_JOGO = /crash|unins|setup|redist|prereq|helper/i;
+
+/** O que o jogo de terceiros recebe do ambiente: o necessário para rodar, e nenhum token ou variável de CI/nuvem do tester. */
+const ENV_DO_JOGO = ['SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'HOMEDRIVE', 'HOMEPATH', 'PATH', 'PATHEXT', 'COMSPEC', 'HOME', 'LANG', 'USER', 'DISPLAY'];
+function ambienteDoJogo(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const nome of ENV_DO_JOGO) if (process.env[nome] !== undefined) env[nome] = process.env[nome];
+  return env;
+}
 
 const executar = promisify(execFile);
 const sistema = (programa: string) => path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', programa);
@@ -75,8 +83,11 @@ export async function abrirJogo(pedido: PedidoDeJogo, janela: WebContents): Prom
   if (sessao?.pedido.testId === pedido.testId) return;
   if (sessao) throw new Error('Feche o jogo do outro teste antes de abrir este.');
 
-  const arquivo = path.join(pastaDasBuilds(), pedido.testId, path.basename(pedido.fileName));
+  // Nome e hash vêm da API (o main pergunta), não do renderer; o arquivo é conferido de novo antes de abrir.
+  const publicada = await buscarBuildPublicada(pedido.apiUrl, pedido.testId);
+  const arquivo = path.join(pastaDasBuilds(), pedido.testId, publicada.fileName);
   if (!existsSync(arquivo)) throw new Error('A build não está neste computador. Volte ao tutorial para baixá-la.');
+  await conferirIntegridade(arquivo, publicada.sha256);
   const executavel = await prepararExecutavel(arquivo);
   const pasta = path.dirname(executavel);
   const nomes = new Set((await executaveisDaPasta(pasta, 3)).map((nome) => path.basename(nome).toLowerCase()));
@@ -89,7 +100,7 @@ export async function abrirJogo(pedido: PedidoDeJogo, janela: WebContents): Prom
     cwd: pasta,
     stdio: 'ignore',
     env: {
-      ...process.env,
+      ...ambienteDoJogo(),
       ...(telemetria
         ? { ORBITPLAY_TELEMETRY_TOKEN: telemetria.token, ORBITPLAY_TELEMETRY_URL: `${pedido.apiUrl}${telemetria.endpoint}` }
         : {}),
@@ -126,6 +137,20 @@ export async function abrirJogo(pedido: PedidoDeJogo, janela: WebContents): Prom
   }
   sessao = atual;
   agendar(atual);
+}
+
+/**
+ * O hash é o que a API publica (o main busca, não confia no renderer),
+ * conferido de novo na hora de abrir: o arquivo pode ter sido trocado no disco
+ * depois do download. Se não confere, a pasta da build é apagada e o tester baixa de novo.
+ */
+async function conferirIntegridade(arquivo: string, esperado: string): Promise<void> {
+  const hash = createHash('sha256');
+  for await (const parte of createReadStream(arquivo)) hash.update(parte);
+  if (hash.digest('hex').toLowerCase() !== esperado.toLowerCase()) {
+    await rm(path.dirname(arquivo), { recursive: true, force: true });
+    throw new Error('A build foi alterada no disco. Volte ao tutorial e baixe de novo.');
+  }
 }
 
 /** Um passo de cada vez: o próximo só é marcado quando este termina, e parar é não marcar mais. */
@@ -264,7 +289,7 @@ async function binarioDoApp(pasta: string): Promise<string | undefined> {
 async function chamarApi<T = unknown>(pedido: PedidoDeJogo, rota: string, corpo?: object): Promise<T> {
   const resposta = await net.fetch(`${pedido.apiUrl}/player/participations/${pedido.participationId}/${rota}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${pedido.token}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${tokenDaSessao() ?? ''}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(corpo ?? {}),
   });
   const dados = (await resposta.json().catch(() => null)) as (T & { message?: string }) | null;
