@@ -13,6 +13,12 @@ files:
 
 asar: true
 
+# O link do e-mail de recuperação de senha abre o app por orbitplay:// (a API serve a página que redireciona).
+protocols:
+  - name: OrbitPlay
+    schemes:
+      - orbitplay
+
 # Fuses: o executável do OrbitPlay não serve de interpretador Node assinado nem aceita
 # NODE_OPTIONS/--inspect, e só carrega o app de dentro do app.asar.
 electronFuses:

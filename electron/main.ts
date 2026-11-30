@@ -5,7 +5,7 @@ import { baixarBuild, type PedidoDeBuild } from './builds';
 import { politicaDeProducao } from './csp';
 import { abrirJogo, estadoDoJogo, type PedidoDeJogo } from './jogo';
 import { registrarEsquemaDoApp, servirApp } from './protocolo';
-import { apiOrigin, imagensOrigem, remetenteConfiavel, URL_DO_APP, urlDoApp } from './seguranca';
+import { apiOrigin, ESQUEMA_DO_LINK, imagensOrigem, remetenteConfiavel, rotaDoLink, rotaDosArgumentos, URL_DO_APP, urlDoApp } from './seguranca';
 import { apagarToken, carregarToken, salvarToken, tokenDaSessao } from './token';
 import { getAvailableUpdate, runInstaller } from './updater';
 
@@ -24,6 +24,24 @@ const PUBLIC_DIR = VITE_DEV_SERVER_URL
 registrarEsquemaDoApp();
 
 let mainWindow: BrowserWindow | null = null;
+
+/** Rota pedida por um link `orbitplay://` que chegou antes de a janela existir (app fechado quando o link foi aberto). */
+let rotaPendente: string | null = rotaDosArgumentos(process.argv);
+
+/** A base da interface: o dev server ou o `app://orbitplay` empacotado. */
+const baseDoApp = () => VITE_DEV_SERVER_URL ?? URL_DO_APP;
+
+/** Abre uma rota do app (ex.: `/reset-password?token=...`) na janela, ou guarda até ela existir. */
+function abrirRota(rota: string) {
+  if (!mainWindow) {
+    rotaPendente = rota;
+    return;
+  }
+  void mainWindow.loadURL(`${baseDoApp()}#${rota}`);
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
 
 /**
  * A janela tem duas formas, e é o Figma que manda nisso.
@@ -147,11 +165,12 @@ function createWindow() {
   mainWindow.webContents.on('will-attach-webview', (evento) => evento.preventDefault());
 
   if (VITE_DEV_SERVER_URL) {
-    void mainWindow.loadURL(VITE_DEV_SERVER_URL);
+    void mainWindow.loadURL(`${VITE_DEV_SERVER_URL}${rotaPendente ? `#${rotaPendente}` : ''}`);
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {
-    void mainWindow.loadURL(URL_DO_APP);
+    void mainWindow.loadURL(`${URL_DO_APP}${rotaPendente ? `#${rotaPendente}` : ''}`);
   }
+  rotaPendente = null;
 
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -238,12 +257,25 @@ handleSeguro('window:set-mode', (_e, modo: unknown) => (modo === 'login' || modo
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  // O link do e-mail (`orbitplay://...`) chega à instância que já está aberta pelos argumentos da segunda.
+  app.on('second-instance', (_evento, argumentos) => {
+    const rota = rotaDosArgumentos(argumentos);
+    if (rota) return abrirRota(rota);
     if (!mainWindow) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
     mainWindow.focus();
   });
+
+  // macOS entrega o link por este evento (não pelos argumentos).
+  app.on('open-url', (evento, url) => {
+    evento.preventDefault();
+    const rota = rotaDoLink(url);
+    if (rota) abrirRota(rota);
+  });
+
+  // Instalado, o app é quem abre `orbitplay://`; em desenvolvimento não se registra nada no sistema.
+  if (app.isPackaged) app.setAsDefaultProtocolClient(ESQUEMA_DO_LINK);
 
   app.whenReady().then(() => {
     // Por padrão o Electron concede qualquer permissão (câmera, notificação, localização...).

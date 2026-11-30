@@ -93,6 +93,7 @@ Layout, espaçamento, cor, tipografia, estado e texto de tela saem do frame corr
 ## Electron
 
 - O app empacotado roda em `app://orbitplay/index.html` (protocolo próprio, `electron/protocolo.ts`), não em `file://`: só o `index.html` do app tem essa origem, e a API recebe `Origin: app://orbitplay` (libere em `CORS_ORIGINS`). Em desenvolvimento é o dev server. `urlDoApp` e `arquivoDoApp` (`electron/seguranca.ts`) decidem o que é a nossa interface e o que o protocolo serve; mexeu neles, atualize `seguranca.test.ts`.
+- O link do e-mail de recuperação de senha chega por `orbitplay://reset-password?token=...`: a API serve `/api/open` (a página do link, com o token só no fragmento) e o main registra o protocolo (`setAsDefaultProtocolClient`) e transforma o link na rota `/reset-password?token=...` do app. Só esse formato passa (`rotaDoLink`, `electron/seguranca.ts`); em produção a API precisa de `APP_URL=https://<api>/api/open`.
 - `HashRouter` é obrigatório: a rota fica depois do `#`, e o `BrowserRouter` quebraria no refresh porque não há servidor por trás do protocolo.
 - A janela é frameless. A `TitleBar` fica fora do roteador, senão não há como fechar, minimizar ou arrastar.
 - Renderer não usa API de Node. Tudo que precisa do main passa pelo `window.orbit` exposto no preload.

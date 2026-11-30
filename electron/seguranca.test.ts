@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { arquivoDoApp, urlDoApp } from './seguranca';
+import { arquivoDoApp, rotaDoLink, rotaDosArgumentos, urlDoApp } from './seguranca';
 
 describe('urlDoApp (S-05)', () => {
   afterEach(() => {
@@ -47,5 +47,33 @@ describe('arquivoDoApp (S-05)', () => {
     expect(arquivoDoApp(raiz, '/..%5Csecreto.txt')).toBeNull();
     expect(arquivoDoApp(raiz, '/a%00.js')).toBeNull();
     expect(arquivoDoApp(raiz, '/%E0%A4%A')).toBeNull();
+  });
+});
+
+describe('rotaDoLink (link do e-mail de recuperação de senha)', () => {
+  const token = 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8s9T0';
+
+  it('aceita só orbitplay://reset-password com um token no formato da API', () => {
+    expect(rotaDoLink(`orbitplay://reset-password?token=${token}`)).toBe(`/reset-password?token=${token}`);
+    // O Windows acrescenta uma barra ao host.
+    expect(rotaDoLink(`orbitplay://reset-password/?token=${token}`)).toBe(`/reset-password?token=${token}`);
+  });
+
+  it('ignora outro host, outro esquema, token curto ou com caracteres estranhos', () => {
+    expect(rotaDoLink(`orbitplay://login?token=${token}`)).toBeNull();
+    expect(rotaDoLink(`https://reset-password/?token=${token}`)).toBeNull();
+    expect(rotaDoLink('orbitplay://reset-password?token=curto')).toBeNull();
+    expect(rotaDoLink('orbitplay://reset-password?token=' + 'a'.repeat(200))).toBeNull();
+    expect(rotaDoLink(`orbitplay://reset-password?token=${token}%2F..%2F..`)).toBeNull();
+    expect(rotaDoLink(`orbitplay://reset-password?token=${token}&next=https://evil.example`)).toBe(`/reset-password?token=${token}`);
+    expect(rotaDoLink('orbitplay://reset-password')).toBeNull();
+    expect(rotaDoLink(undefined)).toBeNull();
+    expect(rotaDoLink('isto não é uma URL')).toBeNull();
+  });
+
+  it('acha o link entre os argumentos da linha de comando', () => {
+    const link = `orbitplay://reset-password?token=${token}`;
+    expect(rotaDosArgumentos(['C:\OrbitPlay.exe', '--flag', link])).toBe(`/reset-password?token=${token}`);
+    expect(rotaDosArgumentos(['C:\OrbitPlay.exe'])).toBeNull();
   });
 });

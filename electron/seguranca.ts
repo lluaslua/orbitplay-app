@@ -61,6 +61,35 @@ export function arquivoDoApp(raiz: string, caminho: string): string | null {
 }
 
 /**
+ * Link que o e-mail de recuperação de senha abre no app: `orbitplay://reset-password?token=...`. A API serve uma página
+ * (`/api/open`) que reabre o link do e-mail por este protocolo. O processo principal só aceita esse formato exato:
+ * qualquer outra coisa é ignorada, e o que passa vira uma rota do próprio app (nunca uma URL externa).
+ */
+export const ESQUEMA_DO_LINK = 'orbitplay';
+
+/** A rota do app (`/reset-password?token=...`) que o link pede, ou `null` se `url` não é um link aceito. */
+export function rotaDoLink(url: unknown): string | null {
+  if (typeof url !== 'string') return null;
+  try {
+    const alvo = new URL(url);
+    if (alvo.protocol !== `${ESQUEMA_DO_LINK}:` || alvo.host !== 'reset-password') return null;
+    const token = alvo.searchParams.get('token') ?? '';
+    return /^[A-Za-z0-9_-]{20,128}$/.test(token) ? `/reset-password?token=${token}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A primeira rota pedida por um link entre os argumentos da linha de comando (o Windows entrega o link assim). */
+export function rotaDosArgumentos(argumentos: readonly string[]): string | null {
+  for (const argumento of argumentos) {
+    const rota = rotaDoLink(argumento);
+    if (rota) return rota;
+  }
+  return null;
+}
+
+/**
  * A URL é a nossa interface: o `index.html` empacotado, em `app://orbitplay` (só ele), ou, em
  * desenvolvimento, a origem EXATA do dev server (`startsWith` aceitaria `http://localhost:5173.evil.com`).
  * Query e hash (`#/rota` do HashRouter) não contam.
