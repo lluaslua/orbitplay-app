@@ -68,6 +68,20 @@ O electron-builder baixa o pacote `winCodeSign` para pegar o `rcedit`, que grava
 
 **A pegadinha:** o cache fica em `Cache\winCodeSign\2.6.0` — só a versão, **sem** o prefixo `winCodeSign-` que aparece na URL de download. Pré-extrair usando o nome da URL não adianta: o app-builder ignora a pasta e baixa tudo de novo.
 
+O script também confere o **SHA-256** do `.7z` (download e cache) antes de extrair (auditoria S-11): se não bater, o build para. Ao subir a versão do `winCodeSign`, recalcule o hash e troque `SHA256_ESPERADO` no script.
+
+### Assinatura de código (auditoria S-07)
+
+O instalador **sai sem assinatura**, e o Windows SmartScreen mostra "editor desconhecido" (clique em *Mais informações → Executar assim mesmo*). Os Electron Fuses já estão ligados (`electron-builder.yml`). Assinar exige um certificado de uma autoridade reconhecida; certificado autoassinado não resolve, porque o SmartScreen continua avisando. O electron-builder assina sozinho quando as variáveis existem, sem mudar nenhum arquivo:
+
+```powershell
+$env:CSC_LINK = "C:\caminho\certificado.pfx"      # ou base64 do .pfx
+$env:CSC_KEY_PASSWORD = "senha-do-certificado"
+npm run build:win
+```
+
+Caminhos para obter o certificado: pago (certificado de assinatura OV/EV, ou Azure Trusted Signing, cerca de US$ 10/mês) ou gratuito pela **SignPath Foundation**, que assina projetos de código aberto aprovados (exige repositório público com licença open source reconhecida, como a MIT). O certificado e a senha nunca entram no git. No macOS, `hardenedRuntime` já está ligado; para notarizar é preciso uma conta Apple Developer (US$ 99/ano) e as variáveis `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` e `APPLE_TEAM_ID`.
+
 ## Stack
 
 React 18 · TypeScript · Vite 6 · Electron 44 · Tailwind 3 · Zustand · TanStack Query · React Hook Form + Zod · Recharts · Radix UI · Axios · Vitest

@@ -45,6 +45,8 @@ mac:
         - x64
         - arm64
   category: public.app-category.developer-tools
+  # Runtime reforçado (S-07): exigido para notarizar. A notarização em si pede conta Apple Developer (ver README).
+  hardenedRuntime: true
   artifactName: OrbitPlay-${version}-${arch}.${ext}
 
 linux:
