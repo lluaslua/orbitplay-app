@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -31,8 +31,13 @@ type Valores = z.infer<typeof esquema>;
  * da API como `/#/reset-password?token=...`.
  */
 export default function RedefinirSenhaPage() {
-  const [params] = useSearchParams();
-  const token = params.get('token') ?? '';
+  const [params, setParams] = useSearchParams();
+  // O token fica só em memória: a URL é limpa logo na abertura (histórico, capturas de tela e relatórios de erro).
+  const [token] = useState(() => params.get('token') ?? '');
+  useEffect(() => {
+    if (params.has('token')) setParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só na abertura da tela
+  }, []);
   const { resetPassword } = useAuth();
   const [resultado, setResultado] = useState<{ ok: boolean; mensagem: string } | null>(null);
 

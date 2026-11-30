@@ -46,6 +46,7 @@ export const ABAS_AUTH: {
 export function MolduraAuth({
   ativa,
   onTrocarAba,
+  simples = false,
   className,
   children,
 }: {
@@ -53,6 +54,8 @@ export function MolduraAuth({
   ativa: number;
   /** Sem ele, as abas não aparecem (redefinição de senha não tem perfil). */
   onTrocarAba?: (indice: number) => void;
+  /** Sem arte, degradê nem logotipo: o cartão liso das telas de verificação (`1513:4499`, `1513:8045`). */
+  simples?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -66,17 +69,21 @@ export function MolduraAuth({
       )}
     >
       {/* Arte de fundo, encostada na direita e apagada pelo degradê */}
-      <img
-        src={aba.arte}
-        alt=""
-        className="pointer-events-none absolute inset-y-0 right-0 h-full w-[64%] object-cover"
-      />
-      <div
-        className="pointer-events-none absolute inset-y-0 left-0 w-[86%]"
-        style={{
-          backgroundImage: 'linear-gradient(to right, #080321 68.923%, rgba(8, 3, 33, 0) 100%)',
-        }}
-      />
+      {!simples && (
+        <>
+          <img
+            src={aba.arte}
+            alt=""
+            className="pointer-events-none absolute inset-y-0 right-0 h-full w-[64%] object-cover"
+          />
+          <div
+            className="pointer-events-none absolute inset-y-0 left-0 w-[86%]"
+            style={{
+              backgroundImage: 'linear-gradient(to right, #080321 68.923%, rgba(8, 3, 33, 0) 100%)',
+            }}
+          />
+        </>
+      )}
 
       {/* Minimizar e fechar: 24px com 9 entre si, a 9 do topo e 14 da direita (`1148:3357`). */}
       <div className="absolute right-[14px] top-[9px] z-10 flex items-center gap-[9px]">
@@ -93,11 +100,13 @@ export function MolduraAuth({
         />
       </div>
 
-      <img
-        src="./icons/orbitplay-lockup.svg"
-        alt="OrbitPlay"
-        className="relative h-[29.6px] w-auto self-start"
-      />
+      {!simples && (
+        <img
+          src="./icons/orbitplay-lockup.svg"
+          alt="OrbitPlay"
+          className="relative h-[29.6px] w-auto self-start"
+        />
+      )}
 
       {/* Abas de perfil */}
       {onTrocarAba && (

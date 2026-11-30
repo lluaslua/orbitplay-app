@@ -13,6 +13,14 @@ files:
 
 asar: true
 
+# Fuses: o executável do OrbitPlay não serve de interpretador Node assinado nem aceita
+# NODE_OPTIONS/--inspect, e só carrega o app de dentro do app.asar.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+
 win:
   target:
     - target: nsis

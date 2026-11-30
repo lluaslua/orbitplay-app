@@ -129,3 +129,9 @@ export interface StudioTeam {
   members: StudioTeamMember[];
 }
 
+
+/** Com a verificação de e-mail ligada na API, o cadastro não devolve sessão: a conta só entra depois do código. */
+export interface RegisterPending {
+  email: string;
+  verificationRequired: true;
+}

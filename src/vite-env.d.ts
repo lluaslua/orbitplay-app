@@ -2,8 +2,6 @@
 
 interface ImportMetaEnv {
   readonly VITE_API_URL: string;
-  readonly VITE_USE_MOCKS: string;
-  readonly VITE_MOCK_LATENCY: string;
   readonly VITE_APP_NAME: string;
 }
 

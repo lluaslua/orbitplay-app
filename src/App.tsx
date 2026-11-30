@@ -12,6 +12,7 @@ import { cn, isElectron } from '@/utils/helpers';
 const LoginPage = lazy(() => import('@/pages/login'));
 const CadastroPage = lazy(() => import('@/pages/cadastro'));
 const RedefinirSenhaPage = lazy(() => import('@/pages/redefinir-senha'));
+const VerificarEmailPage = lazy(() => import('@/pages/verificar-email'));
 
 const StudioHomePage = lazy(() => import('@/pages/studio/index'));
 const StudioGamesPage = lazy(() => import('@/pages/studio/games'));
@@ -88,6 +89,7 @@ export default function App() {
           <Route path={ROUTES.login} element={<LoginPage />} />
           <Route path={ROUTES.register} element={<CadastroPage />} />
           <Route path={ROUTES.resetPassword} element={<RedefinirSenhaPage />} />
+          <Route path={ROUTES.verifyEmail} element={<VerificarEmailPage />} />
 
           {/* ---------------------------- Estúdio ---------------------------- */}
           <Route element={<MainLayout allow={['STUDIO']} />}>

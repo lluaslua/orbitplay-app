@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { get, post } from '@/lib/api';
+import { get, getLista, post } from '@/lib/api';
 import { queryKeys } from '@/lib/queryClient';
 import type { PluginReport, RetestInviteInfo, Session, SessionDetail, StudioDashboard, TestReport } from '@/types';
 
@@ -30,7 +30,7 @@ export function usePluginReport(testId: string | undefined) {
 export function useSessions(testId?: string) {
   return useQuery({
     queryKey: queryKeys.sessions(testId),
-    queryFn: () => get<Session[]>('/sessions', testId ? { testId } : undefined),
+    queryFn: () => getLista<Session>('/sessions', testId ? { testId } : undefined),
   });
 }
 

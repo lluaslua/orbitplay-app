@@ -1,9 +1,12 @@
-import { app, BrowserWindow, shell, ipcMain, dialog } from 'electron';
+import { app, BrowserWindow, shell, ipcMain, dialog, session, type IpcMainInvokeEvent } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { baixarBuild, type PedidoDeBuild } from './builds';
+import { politicaDeProducao } from './csp';
 import { abrirJogo, estadoDoJogo, type PedidoDeJogo } from './jogo';
-import { remetenteConfiavel } from './seguranca';
+import { registrarEsquemaDoApp, servirApp } from './protocolo';
+import { apiOrigin, imagensOrigem, remetenteConfiavel, URL_DO_APP, urlDoApp } from './seguranca';
+import { apagarToken, carregarToken, salvarToken, tokenDaSessao } from './token';
 import { getAvailableUpdate, runInstaller } from './updater';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -16,6 +19,9 @@ const RENDERER_DIST = path.join(process.env.APP_ROOT, 'dist');
 const PUBLIC_DIR = VITE_DEV_SERVER_URL
   ? path.join(process.env.APP_ROOT, 'public')
   : RENDERER_DIST;
+
+// O esquema `app://` (S-05) tem de ser registrado antes de o app ficar pronto.
+registrarEsquemaDoApp();
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -133,8 +139,10 @@ function createWindow() {
 
   // A janela nunca navega para fora do app (um link ou redirecionamento não troca a interface por outra página).
   mainWindow.webContents.on('will-navigate', (evento, url) => {
-    const dentro = VITE_DEV_SERVER_URL ? url.startsWith(VITE_DEV_SERVER_URL) : url.startsWith('file://');
-    if (!dentro) evento.preventDefault();
+    if (!urlDoApp(url)) evento.preventDefault();
+  });
+  mainWindow.webContents.on('will-redirect', (evento, url) => {
+    if (!urlDoApp(url)) evento.preventDefault();
   });
   mainWindow.webContents.on('will-attach-webview', (evento) => evento.preventDefault());
 
@@ -142,7 +150,7 @@ function createWindow() {
     void mainWindow.loadURL(VITE_DEV_SERVER_URL);
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {
-    void mainWindow.loadFile(path.join(RENDERER_DIST, 'index.html'));
+    void mainWindow.loadURL(URL_DO_APP);
   }
 
   mainWindow.on('closed', () => {
@@ -153,15 +161,38 @@ function createWindow() {
 // ---------------------------------------------------------------------------
 // IPC (mockado no MVP - fica pronto para o backend/plugin real depois)
 // ---------------------------------------------------------------------------
-ipcMain.handle('app:get-version', () => app.getVersion());
+/**
+ * Todo canal passa por aqui: só a nossa interface (o quadro principal, no
+ * `index.html` empacotado) fala com o main. Um iframe ou outra página não.
+ */
+function handleSeguro<A extends unknown[], R>(canal: string, tratador: (evento: IpcMainInvokeEvent, ...args: A) => R) {
+  ipcMain.handle(canal, (evento, ...args) => {
+    if (!remetenteConfiavel(evento)) throw new Error('Origem não confiável.');
+    return tratador(evento, ...(args as A));
+  });
+}
 
-ipcMain.handle('app:get-platform', () => process.platform);
+handleSeguro('app:get-version', () => app.getVersion());
 
-ipcMain.handle('dialog:select-file', async (_e, filters?: Electron.FileFilter[]) => {
+handleSeguro('app:get-platform', () => process.platform);
+
+const FILTROS_PADRAO: Electron.FileFilter[] = [{ name: 'Builds', extensions: ['zip', 'exe', 'apk', 'dmg'] }];
+/** Filtros vindos do renderer só valem se forem nomes e extensões simples. */
+function filtrosValidos(filtros: unknown): filtros is Electron.FileFilter[] {
+  return (
+    Array.isArray(filtros) &&
+    filtros.every(
+      (f) =>
+        f && typeof f.name === 'string' && Array.isArray(f.extensions) && f.extensions.every((x: unknown) => typeof x === 'string' && /^[\w*]+$/.test(x)),
+    )
+  );
+}
+
+handleSeguro('dialog:select-file', async (_e, filters?: unknown) => {
   if (!mainWindow) return null;
   const result = await dialog.showOpenDialog(mainWindow, {
     properties: ['openFile'],
-    filters: filters ?? [{ name: 'Builds', extensions: ['zip', 'exe', 'apk', 'dmg'] }],
+    filters: filtrosValidos(filters) ? filters : FILTROS_PADRAO,
   });
   return result.canceled ? null : result.filePaths[0];
 });
@@ -170,26 +201,23 @@ ipcMain.handle('dialog:select-file', async (_e, filters?: Electron.FileFilter[])
  * Atualização: o main apenas responde "existe versão nova?" e "abra o instalador".
  * A decisão fica na interface — o main nunca dispara um .exe por conta própria.
  */
-ipcMain.handle('update:check', () => getAvailableUpdate());
-ipcMain.handle('update:install', (e, file: string) =>
-  remetenteConfiavel(e) ? runInstaller(file) : 'Origem não confiável.',
-);
+handleSeguro('update:check', () => getAvailableUpdate());
+handleSeguro('update:install', (_e, file: string) => runInstaller(file));
+
+/** O token de acesso vive no main (ver `token.ts`): o renderer só guarda, pergunta se há sessão e esquece. */
+handleSeguro('token:salvar', (_e, token: unknown, lembrar: unknown) => salvarToken(token, lembrar));
+handleSeguro('token:carregar', () => carregarToken());
+handleSeguro('token:apagar', (_e, apiUrl?: unknown) => apagarToken(apiUrl));
 
 /** Build do teste: baixa para `userData/builds` com progresso (ver `builds.ts`). */
-ipcMain.handle('build:baixar', (e, pedido: PedidoDeBuild) => {
-  if (!remetenteConfiavel(e)) throw new Error('Origem não confiável.');
-  return baixarBuild(pedido, e.sender);
-});
+handleSeguro('build:baixar', (e, pedido: PedidoDeBuild) => baixarBuild(pedido, e.sender));
 
 /** O jogo do teste: abre a build baixada e acompanha até fechar (ver `jogo.ts`). */
-ipcMain.handle('jogo:abrir', (e, pedido: PedidoDeJogo) => {
-  if (!remetenteConfiavel(e)) throw new Error('Origem não confiável.');
-  return abrirJogo(pedido, e.sender);
-});
-ipcMain.handle('jogo:estado', (_e, testId: string) => estadoDoJogo(testId));
+handleSeguro('jogo:abrir', (e, pedido: PedidoDeJogo) => abrirJogo(pedido, e.sender));
+handleSeguro('jogo:estado', (_e, testId: string) => estadoDoJogo(testId));
 
-ipcMain.handle('window:minimize', () => mainWindow?.minimize());
-ipcMain.handle('window:toggle-maximize', () => {
+handleSeguro('window:minimize', () => mainWindow?.minimize());
+handleSeguro('window:toggle-maximize', () => {
   if (!mainWindow) return false;
 
   if (mainWindow.isMaximized()) {
@@ -203,10 +231,43 @@ ipcMain.handle('window:toggle-maximize', () => {
   mainWindow.maximize();
   return true;
 });
-ipcMain.handle('window:close', () => mainWindow?.close());
-ipcMain.handle('window:set-mode', (_e, modo: 'login' | 'app') => aplicarModo(modo));
+handleSeguro('window:close', () => mainWindow?.close());
+handleSeguro('window:set-mode', (_e, modo: unknown) => (modo === 'login' || modo === 'app' ? aplicarModo(modo) : undefined));
 
-app.whenReady().then(createWindow);
+// Duas instâncias disputariam `userData/builds` e o acompanhamento do jogo: a segunda só traz a primeira para a frente.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
+
+  app.whenReady().then(() => {
+    // Por padrão o Electron concede qualquer permissão (câmera, notificação, localização...).
+    // Aqui só a nossa interface pode usar mídia, e o vídeo do tutorial pode ir para tela cheia.
+    session.defaultSession.setPermissionRequestHandler((_wc, permissao, responder, detalhes) => {
+      responder((permissao === 'media' && urlDoApp(detalhes.requestingUrl)) || permissao === 'fullscreen');
+    });
+    session.defaultSession.setPermissionCheckHandler((_wc, permissao, origem) =>
+      (permissao === 'media' && urlDoApp(origem)) || permissao === 'fullscreen',
+    );
+    // O `Authorization` das requisições à API é do main (S-03): o renderer manda um marcador e o token de
+    // verdade entra aqui. Só para a API configurada, e nunca no preflight do CORS (ele não leva credencial).
+    session.defaultSession.webRequest.onBeforeSendHeaders({ urls: [`${apiOrigin()}/*`] }, (detalhes, responder) => {
+      const token = tokenDaSessao();
+      const cabecalhos = { ...detalhes.requestHeaders };
+      if (token && detalhes.method !== 'OPTIONS') cabecalhos.Authorization = `Bearer ${token}`;
+      responder({ requestHeaders: cabecalhos });
+    });
+    // A interface empacotada sai de `app://orbitplay` (S-05), com a CSP também por cabeçalho (S-09) só nela:
+    // o iframe do YouTube e as respostas da API não levam a nossa.
+    if (!VITE_DEV_SERVER_URL) servirApp(RENDERER_DIST, politicaDeProducao(apiOrigin(), imagensOrigem()));
+    createWindow();
+  });
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

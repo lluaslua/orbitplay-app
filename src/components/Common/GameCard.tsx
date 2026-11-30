@@ -1,6 +1,5 @@
 import { Link } from 'react-router-dom';
 import { Tag } from '@/components/UI';
-import { gameImageStorage } from '@/stores/gamesStore';
 import type { Game } from '@/types';
 import { cn, formatAmount, formatCountdown, formatNumber } from '@/utils/helpers';
 
@@ -25,11 +24,10 @@ export interface GameTrack {
 }
 
 export function GameCover({ game, className }: { game: Game; className?: string }) {
-  const enviada = gameImageStorage.get(game.id);
 
   return (
     <img
-      src={enviada ?? game.bannerUrl}
+      src={game.bannerUrl}
       alt=""
       className={cn('w-full rounded-lg object-cover', className ?? 'h-32')}
     />
@@ -58,8 +56,7 @@ export function GameCard({
    */
   className?: string;
 }) {
-  const enviada = gameImageStorage.get(game.id);
-  const capa = enviada ?? game.bannerUrl;
+  const capa = game.bannerUrl;
 
   const disponivel = game.status === 'ACTIVE';
   const prazo = game.endsAt ? formatCountdown(game.endsAt) : null;

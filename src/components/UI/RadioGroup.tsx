@@ -39,7 +39,7 @@ const MIOLO = 'rounded-full bg-white transition-all';
  * existindo (invisível) para o teclado, o leitor de tela e o agrupamento por
  * `name` seguirem funcionando de graça.
  */
-export interface RadioProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'> {}
+export type RadioProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'>;
 
 export const Radio = React.forwardRef<HTMLInputElement, RadioProps>(
   ({ className, disabled, checked, ...props }, ref) => (

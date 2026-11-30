@@ -5,6 +5,7 @@ import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import electron from 'vite-plugin-electron/simple';
 import renderer from 'vite-plugin-electron-renderer';
+import { politicaDeProducao } from './electron/csp';
 
 // `ORBIT_ELECTRON=1` liga o pipeline do Electron (npm run dev:electron / build:electron).
 // Sem a flag, o Vite roda como um app web comum no browser (npm run dev).
@@ -13,6 +14,9 @@ const isElectron = process.env.ORBIT_ELECTRON === '1';
 /** Origem da API (`VITE_API_URL`): entra no processo principal do Electron e no CSP de produção. */
 const apiUrl = loadEnv(process.env.NODE_ENV ?? 'production', process.cwd(), 'VITE_').VITE_API_URL ?? process.env.VITE_API_URL ?? 'http://localhost:3333/api';
 const apiOrigin = new URL(apiUrl).origin;
+/** Origem do bucket de imagens (`VITE_IMAGENS_ORIGEM`, opcional): vazia quando a própria API serve as imagens. */
+const imagensUrl = loadEnv(process.env.NODE_ENV ?? 'production', process.cwd(), 'VITE_').VITE_IMAGENS_ORIGEM ?? process.env.VITE_IMAGENS_ORIGEM ?? '';
+const imagensOrigem = imagensUrl ? new URL(imagensUrl).origin : '';
 
 /**
  * CSP do build de produção. O `index.html` leva a política de desenvolvimento (o Vite
@@ -24,20 +28,11 @@ function cspDeProducao(): Plugin {
     name: 'orbitplay-csp-producao',
     apply: 'build',
     transformIndexHtml(html) {
-      const ws = apiOrigin.replace(/^http/, 'ws');
-      const politica = [
-        "default-src 'self'",
-        `img-src 'self' data: blob: ${apiOrigin}`,
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-        "font-src 'self' data: https://fonts.gstatic.com",
-        "script-src 'self'",
-        `connect-src 'self' ${apiOrigin} ${ws}`,
-        'frame-src https://www.youtube-nocookie.com',
-        "object-src 'none'",
-        "base-uri 'none'",
-        "form-action 'none'",
-      ].join('; ');
-      return html.replace(/(<meta\s+http-equiv="Content-Security-Policy"\s+content=")[^"]*(")/, `$1${politica}$2`);
+      const politica = politicaDeProducao(apiOrigin, imagensOrigem);
+      const novo = html.replace(/(<meta\s+http-equiv="Content-Security-Policy"\s+content=")[^"]*(")/, `$1${politica}$2`);
+      // Se alguém reformatar a <meta>, o regex deixa de casar: melhor quebrar o build que sair com a CSP de dev (unsafe-eval).
+      if (novo === html) throw new Error('CSP de produção não aplicada: <meta http-equiv="Content-Security-Policy"> não encontrada no index.html.');
+      return novo;
     },
   };
 }
@@ -57,7 +52,7 @@ export default defineConfig({
                   outDir: 'dist-electron',
                   rollupOptions: { external: ['electron'] },
                 },
-                define: { __API_ORIGIN__: JSON.stringify(apiOrigin) },
+                define: { __API_ORIGIN__: JSON.stringify(apiOrigin), __IMAGENS_ORIGEM__: JSON.stringify(imagensOrigem) },
               },
             },
             preload: {
@@ -118,15 +113,22 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
-    include: ['src/**/*.test.{ts,tsx}'],
+    include: ['src/**/*.test.{ts,tsx}', 'electron/**/*.test.ts'],
     restoreMocks: true,
-    // A latência artificial do mock é coisa do `npm run dev`; nos testes ela só atrasa o waitFor.
-    // As suítes rodam sobre o mock em memória, mesmo com o `.env.local` apontando para a API.
-    env: { VITE_MOCK_LATENCY: '0', VITE_USE_MOCKS: 'true' },
   },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    chunkSizeWarningLimit: 1600,
+    rollupOptions: {
+      output: {
+        // Bibliotecas pesadas e estáveis em chunks próprios: cacheiam entre versões e não incham o chunk de cada tela.
+        manualChunks: (id) => {
+          if (!id.includes('node_modules')) return undefined;
+          if (/[\\/]node_modules[\\/](recharts|d3-[^\\/]+|victory-vendor)[\\/]/.test(id)) return 'graficos';
+          if (/[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/.test(id)) return 'react';
+          return undefined;
+        },
+      },
+    },
   },
 });

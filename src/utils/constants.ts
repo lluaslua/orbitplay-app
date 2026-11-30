@@ -24,7 +24,6 @@ export const STORAGE_KEYS = {
   user: 'orbitplay:user',
   remember: 'orbitplay:remember',
   testDraft: 'orbitplay:test-draft',
-  gameImages: 'orbitplay:game-images',
 } as const;
 
 export const ROUTES = {
@@ -33,6 +32,8 @@ export const ROUTES = {
   register: '/register',
   /** O mesmo caminho do link que a API manda por e-mail. */
   resetPassword: '/reset-password',
+  /** Código de 6 dígitos que a API manda por e-mail depois do cadastro. */
+  verifyEmail: '/verify-email',
   studio: {
     home: '/studio',
     games: '/studio/games',

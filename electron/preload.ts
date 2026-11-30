@@ -17,15 +17,20 @@ const orbitApi = {
     /** `login` = cartão fixo de 926×619; `app` = janela cheia e redimensionável. */
     setMode: (mode: 'login' | 'app') => ipcRenderer.invoke('window:set-mode', mode),
   },
+  /**
+   * O token de acesso vive no processo main (cifrado em disco com "Lembrar login"). O renderer guarda uma vez,
+   * pergunta se há sessão e esquece: o valor nunca volta para ele.
+   */
+  token: {
+    salvar: (token: string, lembrar: boolean): Promise<boolean> => ipcRenderer.invoke('token:salvar', token, lembrar),
+    /** Há uma sessão lembrada? O token fica no main. */
+    carregar: (): Promise<boolean> => ipcRenderer.invoke('token:carregar'),
+    /** Com o endereço da API, o main revoga o token lá antes de esquecê-lo (logout). */
+    apagar: (apiUrl?: string): Promise<void> => ipcRenderer.invoke('token:apagar', apiUrl),
+  },
   builds: {
     /** Baixa a build do teste para o disco e devolve o caminho do arquivo. */
-    baixar: (pedido: {
-      testId: string;
-      url: string;
-      token: string | null;
-      fileName: string;
-      sha256: string | null;
-    }): Promise<string> => ipcRenderer.invoke('build:baixar', pedido),
+    baixar: (pedido: { testId: string; apiUrl: string }): Promise<string> => ipcRenderer.invoke('build:baixar', pedido),
     /** Progresso do download, de 0 a 1. Devolve a função que para de escutar. */
     aoProgredir: (callback: (progresso: { testId: string; fracao: number }) => void) => {
       const ouvinte = (_e: Electron.IpcRendererEvent, progresso: { testId: string; fracao: number }) =>
@@ -41,10 +46,8 @@ const orbitApi = {
     abrir: (pedido: {
       testId: string;
       participationId: string;
-      fileName: string;
       comControle: boolean;
       apiUrl: string;
-      token: string;
     }): Promise<void> => ipcRenderer.invoke('jogo:abrir', pedido),
     estado: (testId: string): Promise<{ aberto: boolean }> => ipcRenderer.invoke('jogo:estado', testId),
     /** `status` é o `PlayStatus` que a API devolveu ao fechar, ou `null` se ela não respondeu. */

@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, get, post } from '@/lib/api';
-import { USE_MOCKS } from '@/mocks/server';
 import { queryKeys } from '@/lib/queryClient';
 import { useAuthStore } from '@/stores/authStore';
 import { getToken } from '@/lib/tokenStorage';
@@ -72,8 +71,8 @@ type EventoDoChat =
 /**
  * Mantém um WebSocket aberto com a comunidade do jogo enquanto a conversa está
  * na tela: mensagens novas e apagadas entram direto no cache, sem esperar
- * nenhuma consulta. Devolve se está conectado — enquanto não está (ou nos
- * mocks, que não têm socket), a conversa volta a perguntar de tempos em tempos.
+ * nenhuma consulta. Devolve se está conectado — enquanto não está, a
+ * conversa volta a perguntar de tempos em tempos.
  */
 function useCommunitySocket(gameId: string): boolean {
   const client = useQueryClient();
@@ -81,26 +80,49 @@ function useCommunitySocket(gameId: string): boolean {
   const [conectado, setConectado] = useState(false);
 
   useEffect(() => {
-    if (USE_MOCKS) return;
     let fechado = false;
     let socket: WebSocket | null = null;
     let timer: ReturnType<typeof setTimeout>;
+    let tentativas = 0;
 
-    function abrir() {
-      const token = getToken();
-      if (!token) return;
+    function reconectar() {
+      // Backoff: 2 s, 4 s, 8 s... até 30 s, para não martelar a API enquanto ela está fora do ar.
+      if (!fechado) timer = setTimeout(() => void abrir(), Math.min(30_000, RECONEXAO_MS * 2 ** Math.min(tentativas++, 4)));
+    }
+
+    async function abrir() {
+      if (!getToken()) return;
       const base = String(api.defaults.baseURL).replace(/^http/, 'ws');
-      // O token vai no subprotocolo, não na URL (a URL cai em logs e histórico).
-      socket = new WebSocket(`${base}/community/ws?gameId=${encodeURIComponent(gameId)}`, ['orbit.v1', token]);
+      // Em produção nada viaja em claro: só wss://. (Sem socket a conversa segue por consulta periódica.)
+      if (import.meta.env.PROD && !base.startsWith('wss://')) return;
+      // O JWT de acesso não vai no handshake: troca-se por um ticket de 30 s e uso único (S-10), um novo a cada conexão.
+      let ticket: string;
+      try {
+        ({ ticket } = await post<{ ticket: string }>(`/games/${encodeURIComponent(gameId)}/community/ws-ticket`));
+      } catch {
+        reconectar();
+        return;
+      }
+      if (fechado) return;
+      // O ticket vai no subprotocolo, não na URL (a URL cai em logs e histórico).
+      socket = new WebSocket(`${base}/community/ws?gameId=${encodeURIComponent(gameId)}`, ['orbit.v1', ticket]);
 
       socket.onopen = () => {
         setConectado(true);
+        tentativas = 0;
         // O que chegou enquanto estava fora do ar.
         void client.invalidateQueries({ queryKey: queryKeys.community(gameId, viewerId) });
       };
       socket.onmessage = (evento) => {
-        const dado = JSON.parse(String(evento.data)) as EventoDoChat;
-        if (dado.gameId !== gameId) return;
+        let dado: EventoDoChat;
+        try {
+          dado = JSON.parse(String(evento.data)) as EventoDoChat;
+        } catch {
+          return; // mensagem malformada não derruba a conversa
+        }
+        if (!dado || dado.gameId !== gameId) return;
+        // Só o formato que o resto do código lê; o que fugir disso é ignorado.
+        if (dado.type === 'message.created' ? !dado.message?.author || !dado.message.channelId : !dado.channelId || !dado.messageId) return;
         const chave = (canal: string) => queryKeys.communityMessages(gameId, viewerId, canal);
 
         if (dado.type === 'message.created') {
@@ -117,11 +139,11 @@ function useCommunitySocket(gameId: string): boolean {
       };
       socket.onclose = () => {
         setConectado(false);
-        if (!fechado) timer = setTimeout(abrir, RECONEXAO_MS);
+        reconectar();
       };
     }
 
-    abrir();
+    void abrir();
     return () => {
       fechado = true;
       clearTimeout(timer);
@@ -151,6 +173,53 @@ export function useChannelMessages(gameId: string, channelId: string) {
     staleTime: 0,
     refetchInterval: conectado ? false : INTERVALO_DA_CONVERSA,
   });
+}
+
+/** Mensagens por página da API (`LIMITE_MENSAGENS`): uma página cheia é sinal de que há mais atrás. */
+export const MENSAGENS_POR_PAGINA = 200;
+
+/**
+ * Junta o histórico já carregado com a página mais recente: ordem de envio, sem repetir. A página
+ * recente é a que o socket e o polling atualizam; o histórico só cresce para trás.
+ */
+export function juntarHistorico(anteriores: ChatMessage[], recentes: ChatMessage[]): ChatMessage[] {
+  const vistos = new Set(recentes.map((m) => m.id));
+  return [...anteriores.filter((m) => !vistos.has(m.id)), ...recentes];
+}
+
+/**
+ * Histórico de um canal por cursor (auditoria P-05): `?before=<id da mais antiga>` traz a página anterior,
+ * e ela é somada ao que já está na tela. Nada de baixar a conversa inteira de uma vez.
+ */
+export function useHistoricoDoCanal(gameId: string, channelId: string, recentes: ChatMessage[]) {
+  const [anteriores, setAnteriores] = useState<ChatMessage[]>([]);
+  const [carregando, setCarregando] = useState(false);
+  const [acabou, setAcabou] = useState(false);
+  const [falhou, setFalhou] = useState(false);
+
+  const todas = useMemo(() => juntarHistorico(anteriores, recentes), [anteriores, recentes]);
+  // Enquanto o histórico não foi pedido, uma página recente cheia indica que há mais atrás.
+  const temMais = !acabou && (anteriores.length > 0 || recentes.length >= MENSAGENS_POR_PAGINA);
+
+  const carregarAnteriores = useCallback(async () => {
+    const maisAntiga = todas.find((m) => !m.id.startsWith(PROVISORIA));
+    if (!maisAntiga || carregando) return;
+    setCarregando(true);
+    setFalhou(false);
+    try {
+      const pagina = await get<ChatMessage[]>(`/games/${gameId}/community/channels/${channelId}/messages`, {
+        before: maisAntiga.id,
+      });
+      setAnteriores((atuais) => juntarHistorico(pagina, atuais));
+      if (pagina.length < MENSAGENS_POR_PAGINA) setAcabou(true);
+    } catch {
+      setFalhou(true);
+    } finally {
+      setCarregando(false);
+    }
+  }, [carregando, channelId, gameId, todas]);
+
+  return { todas, temMais, carregando, falhou, carregarAnteriores };
 }
 
 /**

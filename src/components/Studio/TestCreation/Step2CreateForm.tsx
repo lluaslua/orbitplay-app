@@ -2,7 +2,7 @@ import { useRef, useState, type ChangeEvent } from 'react';
 import { Checkbox, FieldError, IconButton, Input, Radio, SelectField } from '@/components/UI';
 import { useTestStore } from '@/stores/testStore';
 import type { FormQuestion, QuestionType } from '@/types';
-import { cn } from '@/utils/helpers';
+import { cn, uid } from '@/utils/helpers';
 import { reduzirImagem } from '@/utils/imagem';
 import { DropdownTipoPergunta } from './DropdownTipoPergunta';
 
@@ -210,18 +210,24 @@ function OpcoesEditor({
   modo: 'radio' | 'checkbox';
   onChange: (opcoes: string[]) => void;
 }) {
+  // Chave estável por opção: tirar uma do meio não faz as de baixo herdarem o foco e o estado da removida.
+  const ids = useRef<string[]>([]);
+  while (ids.current.length < opcoes.length) ids.current.push(uid('opcao'));
+  ids.current.length = opcoes.length;
+
   function atualizar(indice: number, valor: string) {
     onChange(opcoes.map((opcao, i) => (i === indice ? valor : opcao)));
   }
 
   function remover(indice: number) {
+    ids.current.splice(indice, 1);
     onChange(opcoes.filter((_, i) => i !== indice));
   }
 
   return (
     <>
       {opcoes.map((opcao, indice) => (
-        <div key={indice} className="flex items-center gap-2">
+        <div key={ids.current[indice]} className="flex items-center gap-2">
           <span aria-hidden className="pointer-events-none flex">
             {modo === 'radio' ? (
               <Radio tabIndex={-1} checked={false} readOnly />

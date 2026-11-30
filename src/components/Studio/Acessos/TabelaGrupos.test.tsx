@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from 'vitest';
 import { fireEvent, screen } from '@testing-library/react';
-import { groups } from '@/mocks/fixtures/acessos.json';
+import { groups } from '@/test/fixtures/acessos.json';
 import { entrarComo, renderizarComProvedores } from '@/test/provedores';
 import type { AccessGroup } from '@/types';
 import { TabelaGrupos } from './TabelaGrupos';

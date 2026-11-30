@@ -5,7 +5,6 @@ import { PageHeading } from '@/components/Common/PageHeading';
 import { Button, EmptyState, ErrorState, IconButton, SkeletonCard, Table, TableHeader, TableRow, Tag } from '@/components/UI';
 import { useGame } from '@/hooks/useGames';
 import { useTests } from '@/hooks/useTests';
-import { gameImageStorage } from '@/stores/gamesStore';
 import type { Game, Playtest } from '@/types';
 import { ROUTES, TEST_STATUS_LABELS, TEST_STATUS_TONES } from '@/utils/constants';
 import {
@@ -151,11 +150,10 @@ export function DetalhesJogo() {
  * A barra azul do rodapé é o progresso da campanha de testes.
  */
 function Capa({ jogo }: { jogo: Game }) {
-  const enviada = gameImageStorage.get(jogo.id);
 
   return (
     <div className="relative h-[402px] overflow-hidden rounded-br-2xl rounded-tl-2xl">
-      <img src={enviada ?? jogo.bannerUrl} alt="" className="size-full object-cover" />
+      <img src={jogo.bannerUrl} alt="" className="size-full object-cover" />
 
       <IconButton
         aria-label="Trocar imagem de capa"

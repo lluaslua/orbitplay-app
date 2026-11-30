@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { users } from '@/mocks/fixtures/acessos.json';
+import { users } from '@/test/fixtures/acessos.json';
 import type { AccessUser } from '@/types';
 import { ListaMembros } from './ListaMembros';
 

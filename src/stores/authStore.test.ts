@@ -54,3 +54,40 @@ it('sessão recusada pela API sai da conta', async () => {
 
   expect(useAuthStore.getState()).toMatchObject({ user: null, token: null });
 });
+
+it('com a verificação de e-mail ligada, o cadastro não entra: devolve o pendente e segue para o código', async () => {
+  vi.mocked(post).mockResolvedValueOnce({ email: 'ana@x.com', verificationRequired: true });
+
+  const resultado = await useAuthStore.getState().register({ role: 'PLAYER', name: 'Ana', email: 'ana@x.com', password: 'Senha@123' });
+
+  expect(resultado).toEqual({ email: 'ana@x.com', verificationRequired: true });
+  expect(useAuthStore.getState()).toMatchObject({ user: null, token: null, status: 'idle', error: null });
+  expect(sessionStorage.getItem(STORAGE_KEYS.token)).toBeNull();
+});
+
+it('o código certo confirma o e-mail e devolve a sessão, que só começa em startSession', async () => {
+  vi.mocked(post).mockResolvedValueOnce(sessao('PLAYER'));
+
+  const confirmada = await useAuthStore.getState().verifyEmail('ana@x.com', '123456');
+
+  expect(vi.mocked(post).mock.calls[0]).toEqual(['/auth/verify-email', { email: 'ana@x.com', code: '123456' }]);
+  // Até a tela de "E-mail verificado!" ser dispensada, o app segue sem sessão.
+  expect(useAuthStore.getState()).toMatchObject({ user: null, token: null, status: 'idle' });
+
+  await useAuthStore.getState().startSession(confirmada);
+  expect(useAuthStore.getState()).toMatchObject({ token: 'token-novo', status: 'authenticated' });
+});
+
+it('código errado mostra o erro e não entra', async () => {
+  vi.mocked(post).mockRejectedValueOnce({ message: 'Código inválido ou expirado.' });
+
+  await expect(useAuthStore.getState().verifyEmail('ana@x.com', '000000')).rejects.toMatchObject({ message: 'Código inválido ou expirado.' });
+  expect(useAuthStore.getState()).toMatchObject({ token: null, status: 'idle' });
+});
+
+it('reenviar o código devolve a mensagem da API', async () => {
+  vi.mocked(post).mockResolvedValueOnce({ message: 'Se existir um cadastro, enviaremos um novo código.' });
+
+  expect(await useAuthStore.getState().resendCode('ana@x.com')).toBe('Se existir um cadastro, enviaremos um novo código.');
+  expect(vi.mocked(post).mock.calls[0]).toEqual(['/auth/resend-code', { email: 'ana@x.com' }]);
+});

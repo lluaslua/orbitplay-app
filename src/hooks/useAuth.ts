@@ -18,6 +18,9 @@ export function useAuth() {
   const remember = useAuthStore((state) => state.remember);
   const loginAction = useAuthStore((state) => state.login);
   const registerAction = useAuthStore((state) => state.register);
+  const verifyEmail = useAuthStore((state) => state.verifyEmail);
+  const startSession = useAuthStore((state) => state.startSession);
+  const resendCode = useAuthStore((state) => state.resendCode);
   const resetPassword = useAuthStore((state) => state.resetPassword);
   const logoutAction = useAuthStore((state) => state.logout);
   const recoverPassword = useAuthStore((state) => state.recoverPassword);
@@ -38,12 +41,17 @@ export function useAuth() {
 
   const register = useCallback(
     async (payload: RegisterPayload) => {
-      const novoUsuario = await registerAction(payload);
-      navigate(homeFor(novoUsuario.role), { replace: true });
-      return novoUsuario;
+      const resultado = await registerAction(payload);
+      if ('verificationRequired' in resultado) {
+        navigate(ROUTES.verifyEmail, { replace: true, state: { email: resultado.email } });
+        return resultado;
+      }
+      navigate(homeFor(resultado.role), { replace: true });
+      return resultado;
     },
     [registerAction, navigate, homeFor],
   );
+
 
   const logout = useCallback(() => {
     logoutAction();
@@ -63,6 +71,9 @@ export function useAuth() {
     role: user?.role ?? null,
     login,
     register,
+    verifyEmail,
+    startSession,
+    resendCode,
     logout,
     recoverPassword,
     resetPassword,

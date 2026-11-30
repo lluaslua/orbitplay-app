@@ -1,4 +1,4 @@
-import { useForm } from 'react-hook-form';
+import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { AlertCircle } from 'lucide-react';
@@ -56,11 +56,9 @@ export const esquemaDoTester = z
       .string()
       .min(1, 'Informe a sua data de nascimento.')
       .refine((valor) => idadeEm(valor) >= IDADE_MINIMA, `É preciso ter ${IDADE_MINIMA} anos ou mais para testar.`),
-    location: z.enum(['BRASIL', 'EUA'], { errorMap: () => ({ message: 'Escolha onde você mora.' }) }),
-    playerType: z.enum(['CASUAL', 'EXPERIENT', 'TRAINED'], { errorMap: () => ({ message: 'Escolha como você joga.' }) }),
-    archetype: z.enum(['CONQUEROR', 'EXPLORER', 'SOCIALIZER', 'KILLER'], {
-      errorMap: () => ({ message: 'Escolha o seu estilo.' }),
-    }),
+    location: z.enum(['BRASIL', 'EUA'], { error: 'Escolha onde você mora.' }),
+    playerType: z.enum(['CASUAL', 'EXPERIENT', 'TRAINED'], { error: 'Escolha como você joga.' }),
+    archetype: z.enum(['CONQUEROR', 'EXPLORER', 'SOCIALIZER', 'KILLER'], { error: 'Escolha o seu estilo.' }),
   })
   .refine(senhasIguais, senhasDiferentes);
 
@@ -89,7 +87,8 @@ export function payloadDoCadastro(role: Extract<UserRole, 'STUDIO' | 'PLAYER'>, 
 /**
  * Formulário de "Criar uma conta grátis" — tela provisória, sem frame no Figma
  * (ver AGENTS.md). Usa as mesmas peças do login; os campos vão em duas colunas
- * e rolam dentro do cartão de 926×619. Criar a conta já entra no app.
+ * e rolam dentro do cartão de 926×619. Criar a conta já entra no app; com a verificação
+ * de e-mail ligada na API, segue para a tela do código.
  */
 export function CadastroForm({ role }: { role: Extract<UserRole, 'STUDIO' | 'PLAYER'> }) {
   const { register: criarConta, isLoading, error, clearError } = useAuth();
@@ -100,7 +99,7 @@ export function CadastroForm({ role }: { role: Extract<UserRole, 'STUDIO' | 'PLA
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<Valores>({
-    resolver: zodResolver(estudio ? esquemaDoEstudio : esquemaDoTester),
+    resolver: zodResolver(estudio ? esquemaDoEstudio : esquemaDoTester) as unknown as Resolver<Valores>,
     mode: 'onBlur',
   });
 

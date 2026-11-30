@@ -200,7 +200,10 @@ export function Gameplay() {
 function useJogoAberto(testId: string | undefined, aoFechar: (status: PlayStatus | null) => void) {
   const [aberto, setAberto] = useState<boolean | null>(null);
   const aoFecharAtual = useRef(aoFechar);
-  aoFecharAtual.current = aoFechar;
+  // Atualiza a ref depois do render, não durante (escrever em ref no render não é seguro no modo concorrente).
+  useEffect(() => {
+    aoFecharAtual.current = aoFechar;
+  });
 
   useEffect(() => {
     const orbit = window.orbit;

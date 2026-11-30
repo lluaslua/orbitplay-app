@@ -6,10 +6,11 @@ import type {
   LoginCredentials,
   PlayerUser,
   RegisterPayload,
+  RegisterPending,
   StudioUser,
   UserRole,
 } from '@/types';
-import { post, SESSAO_EXPIRADA } from '@/lib/api';
+import { get, post, SESSAO_EXPIRADA, urlDaApi } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
 import { clearToken, getToken, setToken } from '@/lib/tokenStorage';
 import { STORAGE_KEYS } from '@/utils/constants';
@@ -23,7 +24,14 @@ interface AuthState {
 
   login: (credentials: LoginCredentials) => Promise<AuthUser>;
   /** "Criar uma conta grátis": cria a conta e já entra, como o login. */
-  register: (payload: RegisterPayload) => Promise<AuthUser>;
+  register: (payload: RegisterPayload) => Promise<AuthUser | RegisterPending>;
+  /**
+   * Confirma o e-mail do cadastro com o código de 6 dígitos. Só devolve a sessão: quem entra no app é
+   * `startSession`, depois de a tela mostrar "E-mail verificado!" (o desenho ainda é a janela do login).
+   */
+  verifyEmail: (email: string, code: string) => Promise<AuthSession>;
+  startSession: (session: AuthSession) => Promise<AuthUser>;
+  resendCode: (email: string) => Promise<string>;
   logout: () => void;
   recoverPassword: (email: string) => Promise<string>;
   /** Nova senha pelo link do e-mail (recuperação ou convite da equipe). */
@@ -41,6 +49,9 @@ interface AuthState {
 }
 
 /** Contas da administração da plataforma (OWNER/ADMIN) não têm tela no app. */
+/** Sinal interno: o cadastro foi aceito, mas falta confirmar o e-mail. */
+const PENDENTE = Symbol('cadastro-pendente');
+
 export const CONTA_SEM_APP = 'Esta conta é da administração da plataforma e não tem acesso pelo app.';
 
 export const useAuthStore = create<AuthState>()(
@@ -55,7 +66,7 @@ export const useAuthStore = create<AuthState>()(
           if (role !== 'STUDIO' && role !== 'PLAYER') throw { message: CONTA_SEM_APP };
 
           // O interceptor do axios lê o token de `tokenStorage`: localStorage só com "Lembrar login".
-          setToken(session.token, remember);
+          await setToken(session.token, remember);
 
           set({ user: session.user, token: session.token, remember, status: 'authenticated', error: null });
           return session.user;
@@ -77,15 +88,45 @@ export const useAuthStore = create<AuthState>()(
         login: (credentials) =>
           entrar(() => post<AuthSession>('/auth/login', credentials), credentials.remember ?? false),
 
-        register: (payload) => entrar(() => post<AuthSession>('/auth/register', payload), false),
+        register: async (payload) => {
+          // Com a verificação de e-mail ligada a API não devolve sessão: o cadastro segue para a tela do código.
+          let pendente: RegisterPending | null = null;
+          const usuario = await entrar(async () => {
+            const resposta = await post<AuthSession | RegisterPending>('/auth/register', payload);
+            if ('verificationRequired' in resposta) {
+              pendente = resposta;
+              throw PENDENTE;
+            }
+            return resposta;
+          }, false).catch((erro) => {
+            if (erro === PENDENTE) return null;
+            throw erro;
+          });
+          if (pendente) {
+            set({ status: 'idle', error: null });
+            return pendente;
+          }
+          return usuario as AuthUser;
+        },
+
+        verifyEmail: (email, code) => post<AuthSession>('/auth/verify-email', { email, code }),
+
+        startSession: (session) => entrar(() => Promise.resolve(session), false),
+
+        resendCode: async (email) => {
+          const response = await post<{ message: string }>('/auth/resend-code', { email });
+          return response.message;
+        },
 
         logout: () => {
-          // A API revoga o token (ele deixa de valer mesmo antes de vencer). O pedido leva o token
-          // explicitamente porque a limpeza local acontece logo em seguida.
+          // A API revoga o token (ele deixa de valer mesmo antes de vencer). No desktop quem o revoga é o main,
+          // que é o dono do token; no navegador o pedido leva o token explicitamente, porque a limpeza local
+          // acontece logo em seguida.
+          const noDesktop = !!window.orbit?.token;
           const token = getToken();
-          clearToken();
+          clearToken(noDesktop ? urlDaApi('') : undefined);
           set({ user: null, token: null, status: 'idle', error: null });
-          if (token) {
+          if (token && !noDesktop) {
             void post('/auth/logout', undefined, { headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined);
           }
         },
@@ -125,38 +166,41 @@ export const useAuthStore = create<AuthState>()(
     },
     {
       name: STORAGE_KEYS.user,
-      // O perfil acompanha o token: com "Lembrar login" fica em localStorage; sem ele, só na sessão.
-      storage: createJSONStorage(() => ({
-        getItem: (nome) => sessionStorage.getItem(nome) ?? localStorage.getItem(nome),
-        setItem: (nome, valor) => {
-          const lembrar = (JSON.parse(valor) as { state?: { remember?: boolean } }).state?.remember === true;
-          (lembrar ? localStorage : sessionStorage).setItem(nome, valor);
-          (lembrar ? sessionStorage : localStorage).removeItem(nome);
-        },
-        removeItem: (nome) => {
-          sessionStorage.removeItem(nome);
-          localStorage.removeItem(nome);
-        },
-      })),
-      // `status` e `error` sao efemeros. O TOKEN nao e persistido aqui: ele vive so em `tokenStorage`.
-      partialize: (state) => ({
-        user: state.user,
-        remember: state.remember,
-      }),
-      onRehydrateStorage: () => (state) => {
-        const token = getToken();
-        if (state && token && state.user) {
-          state.token = token;
-          state.status = 'authenticated';
-        } else if (state) {
-          // Perfil sem token (sessão encerrada ou aba nova sem "Lembrar login"): volta ao login.
-          state.user = null;
-          state.token = null;
-        }
-      },
+      storage: createJSONStorage(() => localStorage),
+      // Só a escolha "Lembrar login" fica no navegador. O perfil (papel, saldo, dados pessoais) NÃO é
+      // persistido: quem edita o storage não ganha papel nenhum, e o app o busca na API ao abrir
+      // (`restaurarSessao`). O TOKEN também não: ele vive só em `tokenStorage`.
+      partialize: (state) => ({ remember: state.remember }),
+      // Perfil que uma versão anterior deixou guardado é descartado na leitura.
+      merge: (salvo, atual) => ({ ...atual, remember: (salvo as { remember?: boolean } | undefined)?.remember ?? atual.remember }),
     },
   ),
 );
+
+/**
+ * Ao abrir o app: com token guardado, pede o perfil à API (a fonte da verdade do papel e do saldo).
+ * Token recusado ou rede fora do ar deixam o app no login; o 401 já limpa o token no interceptor.
+ */
+export async function restaurarSessao(): Promise<void> {
+  // Perfil que versões anteriores deixaram no storage: regravar o estado com `partialize` o sobrescreve.
+  try {
+    sessionStorage.removeItem(STORAGE_KEYS.user);
+    useAuthStore.setState({ remember: useAuthStore.getState().remember });
+  } catch {
+    /* storage indisponível */
+  }
+  const token = getToken();
+  if (!token) return;
+  try {
+    const me = await get<AuthUser>('/auth/me');
+    const role = (me as { role?: string } | undefined)?.role;
+    if (role === 'STUDIO' || role === 'PLAYER') {
+      useAuthStore.setState({ user: me, token, status: 'authenticated', error: null });
+    }
+  } catch {
+    /* sem sessão: segue para o login */
+  }
+}
 
 /*
  * A API recusou o token guardado (venceu, a senha mudou, a conta foi

@@ -4,7 +4,7 @@ Instruções de trabalho para agentes e pessoas neste repositório. Vale para to
 
 **O idioma do projeto é o pt-BR.** Desenvolvimento e commit em português: código, nome de arquivo, texto de tela, nome de caso de teste, mensagem de commit, PR e documentação. A regra 4 abaixo diz o pouco que fica em inglês.
 
-OrbitPlay é um app desktop (Electron) de playtesting para estúdios de games. O front-end está completo e navegável, com dados mockados em memória. Não existe backend: nenhuma requisição sai da máquina enquanto `VITE_USE_MOCKS=true`.
+OrbitPlay é um app desktop (Electron) de playtesting para estúdios de games. Ele fala sempre com a `orbitplay-api` (`VITE_API_URL`): não existe camada de mock. Para rodar o app é preciso a API no ar e o seed carregado.
 
 ## Comandos
 
@@ -42,7 +42,6 @@ src/
   hooks/             um arquivo por domínio, só TanStack Query
   stores/            Zustand: auth, games, testes
   lib/               axios e queryClient
-  mocks/             fixtures, banco em memória, tabela de rotas, MSW e adapter
   types/             contratos que o backend futuro vai cumprir
   utils/             paleta de gráfico, constantes e helpers
 ```
@@ -51,26 +50,20 @@ Import sempre pelo alias `@/`, nunca caminho relativo que sobe de pasta. Primiti
 
 ## Fluxo de dados
 
-Tela chama hook, hook chama os helpers `get`/`post`/`patch`/`del` de `@/lib/api`, o axios cai no adapter mock ou no MSW, os dois leem a mesma tabela `src/mocks/routes.ts`, que fala com o banco em memória `src/mocks/db.ts`.
+Tela chama hook, hook chama os helpers `get`/`post`/`patch`/`del` de `@/lib/api` (ou `getLista`, nas listas paginadas), e o axios fala com a `orbitplay-api`.
 
 - Tela nunca chama `axios` nem `fetch` direto.
-- Rota nova entra em `mocks/routes.ts` (fonte única dos dois consumidores) e ganha hook em `hooks/`. Mexer só no `handlers.ts` ou só no `adapter.ts` quebra um dos ambientes.
+- Rota nova é rota da API (com e2e lá) e ganha hook em `hooks/`. Contrato novo entra primeiro em `orbitplay-api/src/contracts` e aqui em `types/`.
 - Toda query key vive em `queryKeys` de `lib/queryClient`. Nada de array solto no `useQuery`.
 - Dado de servidor é TanStack Query, não Zustand. Store é para sessão e estado de UI que atravessa telas.
-- Resposta mockada devolve só o que a tela consome. Nada de hash, credencial, timestamp de auditoria ou flag interna no payload, porque esses contratos viram o backend depois.
+- Texto, imagem e número que a tela mostra de verdade vêm da API. Fixture só existe em teste (`src/test/fixtures`).
 
-## Mocks
+## Sem mocks
 
-O que está em `src/mocks/` é fluxo de desenvolvimento: o andaime que permitiu tocar o front do MVP sem backend. Fica como está, ninguém precisa desmontar. O que muda é daqui para frente: **feature nova não ganha mock**, fala com a API de verdade.
+O app não tem mock, MSW nem adapter falso (foram retirados em 28/11/2026). Dados de demonstração vêm do seed da API.
 
-- Build que vai para usuário roda com `VITE_USE_MOCKS=false` e fala com a `VITE_API_URL` de verdade. Mock ligado é só `npm run dev` e `npm run dev:electron`.
-- Fora de `src/mocks/` ninguém importa de `src/mocks/`. As duas únicas portas são o boot em `main.tsx` e a escolha de adapter em `lib/api.ts`. Tela, componente, hook e store nunca tocam fixture nem no banco em memória.
-- Fixture é dado de demonstração, não conteúdo de produto. Texto, imagem e número que a tela precisa mostrar de verdade vêm da API, não de `mocks/fixtures`.
-- Feature nova não pode depender de comportamento que só o mock tem. Se a rota não cabe num contrato que o backend vai cumprir, ela não entra.
-- Conta de demonstração e latência artificial são de desenvolvimento e ficam no `.env.local`, nunca chumbadas no código.
-- Rota, fixture e tela novas não entram em `mocks/routes.ts` nem em `mocks/fixtures`. Mexer ali é só para manter de pé o que já existe. Exceção aberta em 26/09/2026: "Gerenciamento de acessos" ganhou `fixtures/acessos.json` e as rotas `/studio/access` para a tela poder ser conferida contra o Figma antes do backend.
-
-Estado atual, conhecido e aceito: o `lib/api.ts` importa `mockAdapter` de forma estática, então as fixtures viajam no bundle de produção mesmo com `VITE_USE_MOCKS=false`. Isso sai junto com a camada de mock quando o backend entrar, não antes.
+- Os testes de hook que precisam de resposta usam `src/test/apiFalsa.ts`, um adapter do axios só deles; as regras de negócio têm e2e na API.
+- Nenhuma variável `VITE_USE_MOCKS`/`VITE_MOCK_*` existe mais.
 
 ## Vulnerabilidades
 
@@ -99,11 +92,12 @@ Layout, espaçamento, cor, tipografia, estado e texto de tela saem do frame corr
 
 ## Electron
 
-- `HashRouter` é obrigatório: a página roda em `file://` e o `BrowserRouter` quebra no refresh.
+- O app empacotado roda em `app://orbitplay/index.html` (protocolo próprio, `electron/protocolo.ts`), não em `file://`: só o `index.html` do app tem essa origem, e a API recebe `Origin: app://orbitplay` (libere em `CORS_ORIGINS`). Em desenvolvimento é o dev server. `urlDoApp` e `arquivoDoApp` (`electron/seguranca.ts`) decidem o que é a nossa interface e o que o protocolo serve; mexeu neles, atualize `seguranca.test.ts`.
+- `HashRouter` é obrigatório: a rota fica depois do `#`, e o `BrowserRouter` quebraria no refresh porque não há servidor por trás do protocolo.
 - A janela é frameless. A `TitleBar` fica fora do roteador, senão não há como fechar, minimizar ou arrastar.
 - Renderer não usa API de Node. Tudo que precisa do main passa pelo `window.orbit` exposto no preload.
-- Service worker não registra em `file://`, por isso o adapter do axios existe. Nunca assuma que o MSW está ativo.
-- Atualização é local por `latest.json`, sem `electron-updater`. O main só responde se existe versão nova; quem instala é o usuário clicando na faixa.
+- O token de acesso é do processo main (`electron/token.ts`). O renderer só tem o marcador `sessao-no-main`; o main injeta o `Authorization` real nas requisições à API (`onBeforeSendHeaders`) e usa o token nos downloads e no acompanhamento do jogo. Nunca passe token do renderer para o main: o IPC recebe só `testId` e `apiUrl`, e o main pergunta à API o nome e o hash da build.
+- Atualização é local por `latest.json`, sem `electron-updater`, e **só em desenvolvimento** (`!app.isPackaged`): no app instalado o feed está desligado, porque sem assinatura de código a pasta gravável seria um caminho para executar um instalador falso. O main só responde se existe versão nova; quem instala é o usuário clicando na faixa.
 
 ## Testes unitários
 
@@ -111,7 +105,7 @@ Teste unitário é padrão do projeto, não item opcional de PR. O runner é o V
 
 O que precisa de teste:
 
-- regra de negócio das rotas mockadas em `mocks/routes.ts` e `mocks/db.ts`: vaga que esgota e devolve 409, XP e recompensa calculados no submit, status derivado do catálogo
+- regra de negócio de cliente: o que o app decide sozinho (validação do rascunho, janela do chat, montagem do envio). Regra que vive na API (vaga, XP, recompensa, status) tem e2e lá
 - estado das stores: transição de etapa e validação do rascunho na `testStore`, login e logout na `authStore`
 - funções puras de `utils/`: formatação de moeda, duração, contagem regressiva e o merge de classes do `cn`
 - componente de `components/UI` com comportamento próprio: estado desabilitado, `loading`, variante que muda o elemento renderizado
@@ -122,7 +116,7 @@ Convenções:
 
 - arquivo ao lado do que ele testa, mesmo nome com sufixo `.test.ts` ou `.test.tsx`
 - um comportamento por caso, com o nome em pt-BR dizendo a regra que está sendo garantida
-- o mock do projeto já é o dado de teste: use as fixtures de `mocks/fixtures`, não invente um segundo conjunto
+- dado de teste vem de `src/test/fixtures`; a API falsa mínima é `src/test/apiFalsa.ts`
 - o banco em memória é mutável e compartilhado entre casos; isole com `vi.resetModules()` e import dinâmico em vez de depender da ordem dos testes
 - sem matcher de `jest-dom`: asserção é na propriedade do elemento (`.disabled`, `.value`, `textContent`), para não entrar mais uma dependência
 - limpeza do DOM já vem de `src/test/setup.ts`, não repita `cleanup` em cada arquivo
@@ -164,7 +158,7 @@ O que pode fazer:
 - entrar num teste e reservar a vaga (`useStartTest`, `POST /player/tests/:testId/start`): a vaga incrementa `currentParticipants`, o teste vira `FULL` ao bater em `budget.slots` e daí o start responde 409
 - ler o tutorial e confirmar que está pronto (`/player/test/:testId/tutorial`)
 - jogar a sessão em tela cheia, sem navegação, no layout `bare` (`/player/test/:testId/gameplay`)
-- responder a avaliação e enviar (`useSubmitSession`, `POST /player/tests/:testId/submit`): o mock calcula XP pela qualidade do feedback e pelos bugs reportados, sobe o nível, soma a recompensa em `pendingBalance` e desbloqueia conquistas
+- responder a avaliação e enviar (`useSubmitSession`, `POST /player/tests/:testId/submit`): a API calcula XP pela qualidade do feedback e pelos bugs reportados, sobe o nível, credita a recompensa e desbloqueia conquistas
 - ver o resultado da participação (`/player/test/:testId/result`)
 
 O que não pode: entrar em rota `/studio`, ver relatório ou sessão de outro tester, e sacar saldo, porque a recompensa fica `PENDING` esperando aprovação que não tem tela. Gerenciamento de acessos é só do estúdio nas três camadas: o menu do avatar não mostra o item, a rota volta para `/player` e as rotas `/studio/access` respondem 403 (`soEstudio` em `mocks/routes.ts`).
@@ -200,3 +194,5 @@ Mensagem de commit em português, direta, dizendo o que mudou, no escopo do que 
 4. `npm audit` não ganhou alerta novo por causa do diff.
 5. Rota mockada nova está em `routes.ts`, não só em um dos consumidores.
 6. Listener, timer e subscription criados têm remoção; nada de dado de tela sobrando na store.
+
+Estado em 23/11/2026: `zod` subiu para 4.6.7 e `@hookform/resolvers` para 7 (formulários de login e cadastro ajustados), com typecheck, testes e build passando. Restam 6 alertas moderados de `minimatch`, transitivo do `@electron/universal` dentro do `electron-builder` 26.18.1 (a última versão); a correção sugerida pelo npm é rebaixar para o 25, o que reabriria os alertas críticos. Só afeta o empacotamento, não o app em execução.

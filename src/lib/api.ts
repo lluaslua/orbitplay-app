@@ -1,12 +1,9 @@
 /**
  * Cliente HTTP unico do app.
  *
- * Fala com a orbitplay-api (`VITE_API_URL`). Com `VITE_USE_MOCKS=true` as
- * respostas das telas antigas vem do mock em memoria - nenhum hook ou tela muda.
+ * Fala sempre com a orbitplay-api (`VITE_API_URL`): o app nao tem camada de mock.
  */
 import axios, { AxiosError, type AxiosRequestConfig } from 'axios';
-import { mockAdapter } from '@/mocks/adapter';
-import { USE_MOCKS } from '@/mocks/server';
 import { clearToken, getToken } from '@/lib/tokenStorage';
 import type { ApiError } from '@/types';
 
@@ -15,17 +12,6 @@ export const api = axios.create({
   timeout: 15_000,
   headers: { 'Content-Type': 'application/json' },
 });
-
-/**
- * Liga o adapter mock. Chamado no boot depois de saber se o MSW assumiu:
- * se o service worker esta ativo, o axios faz requisicoes de verdade e o
- * worker responde; caso contrario o adapter responde direto em memoria.
- */
-export function configureApi(mswActive: boolean) {
-  if (USE_MOCKS && !mswActive) {
-    api.defaults.adapter = mockAdapter;
-  }
-}
 
 // Anexa o token guardado em cada requisicao.
 api.interceptors.request.use((config) => {
@@ -84,6 +70,26 @@ export function comChave(chave: string): AxiosRequestConfig {
 export async function get<T>(url: string, params?: Record<string, unknown>): Promise<T> {
   const { data } = await api.get<T>(url, { params });
   return data;
+}
+
+/** A API entrega listas por página (50 por padrão, até 100) e o total em `X-Total-Count`. */
+const ITENS_POR_PAGINA = 100;
+
+/**
+ * Lista inteira de um endpoint paginado: pede as páginas em sequência até juntar o total.
+ * Sem o cabeçalho (mock e MSW devolvem tudo de uma vez) a primeira resposta já é a lista.
+ */
+export async function getLista<T>(url: string, params?: Record<string, unknown>): Promise<T[]> {
+  const pedir = (page: number) => api.get<T[]>(url, { params: { ...params, page, pageSize: ITENS_POR_PAGINA } });
+  const primeira = await pedir(1);
+  const total = Number(primeira.headers?.['x-total-count']);
+  const itens = [...primeira.data];
+  for (let page = 2; Number.isFinite(total) && itens.length < total; page += 1) {
+    const { data } = await pedir(page);
+    if (!data.length) break;
+    itens.push(...data);
+  }
+  return itens;
 }
 
 export async function post<T>(url: string, body?: unknown, config?: AxiosRequestConfig): Promise<T> {

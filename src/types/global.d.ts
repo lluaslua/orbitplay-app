@@ -18,24 +18,24 @@ export interface OrbitApi {
     /** `login` = cartão fixo de 926×619; `app` = janela cheia e redimensionável. */
     setMode: (mode: 'login' | 'app') => Promise<void>;
   };
+  /** O token de acesso vive no processo main: o renderer guarda, pergunta se há sessão e esquece. */
+  token: {
+    salvar: (token: string, lembrar: boolean) => Promise<boolean>;
+    /** Há uma sessão (lembrada ou ainda em memória no main)? O valor do token nunca volta. */
+    carregar: () => Promise<boolean>;
+    /** Com o endereço da API, o main revoga o token lá antes de esquecê-lo (logout). */
+    apagar: (apiUrl?: string) => Promise<void>;
+  };
   builds: {
-    baixar: (pedido: {
-      testId: string;
-      url: string;
-      token: string | null;
-      fileName: string;
-      sha256: string | null;
-    }) => Promise<string>;
+    baixar: (pedido: { testId: string; apiUrl: string }) => Promise<string>;
     aoProgredir: (callback: (progresso: { testId: string; fracao: number }) => void) => () => void;
   };
   jogo: {
     abrir: (pedido: {
       testId: string;
       participationId: string;
-      fileName: string;
       comControle: boolean;
       apiUrl: string;
-      token: string;
     }) => Promise<void>;
     estado: (testId: string) => Promise<{ aberto: boolean }>;
     /** `status` é `null` quando a API não respondeu ao fechamento. */

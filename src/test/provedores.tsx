@@ -2,22 +2,20 @@ import type { ReactElement, ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { configureApi } from '@/lib/api';
-import { issueToken } from '@/mocks/db';
-import { accounts } from '@/mocks/fixtures/players.json';
+import { api } from '@/lib/api';
 import type { UserRole } from '@/types';
 import { STORAGE_KEYS } from '@/utils/constants';
+import { apiFalsa } from './apiFalsa';
 
-// Liga o adapter mock do axios, como o boot faz quando o MSW não assume.
-configureApi(false);
+// Os testes de hook falam com a API falsa em memória, nunca com a rede.
+api.defaults.adapter = apiFalsa;
 
 /**
- * Guarda o token de uma conta de demonstração, como o login faz. Rota que
- * confere o perfil (as de "Gerenciamento de acessos") precisa disso.
+ * Guarda o token de teste de um perfil, como o login faz. A API falsa lê o papel dele
+ * (as rotas de "Gerenciamento de acessos" só respondem ao estúdio).
  */
 export function entrarComo(role: UserRole) {
-  const conta = accounts.find((item) => item.user.role === role)!;
-  localStorage.setItem(STORAGE_KEYS.token, issueToken(conta.user.id, role));
+  localStorage.setItem(STORAGE_KEYS.token, `token-de-teste-${role}`);
 }
 
 export function clienteDeTeste() {
