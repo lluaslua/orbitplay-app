@@ -7,6 +7,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { buscarBuildPublicada, pastaDasBuilds } from './builds';
 import { urlDaApi } from './seguranca';
+import { abrirSobreposicao, fecharSobreposicao } from './sobreposicao';
 import { tokenDaSessao } from './token';
 
 /**
@@ -29,9 +30,15 @@ export interface PedidoDeJogo {
   comControle: boolean;
   /** A base da API (`VITE_API_URL`), como no download. O token é do main (`token.ts`), nunca do renderer. */
   apiUrl: string;
+  /** O que o teste grava: só isso aparece no aviso da sobreposição. Não muda nada no que é gravado. */
+  gravacao: { tela: boolean; microfone: boolean; webcam: boolean };
+  /** Quanto do cronômetro da sessão já correu, para a sobreposição continuar o mesmo relógio da tela. */
+  segundosDecorridos: number;
 }
 
 const TICK_MS = 5_000;
+/** Quando o processo do jogo sai, a conferência não espera o próximo passo: olha logo (com um respiro para o launcher). */
+const CONFERE_AO_SAIR_MS = 300;
 const BATIDA_MS = 30_000;
 /** Sem teclado nem mouse há mais que isso, o tempo não conta. */
 const OCIOSO_SEGUNDOS = 60;
@@ -65,6 +72,8 @@ interface Sessao {
   pendentes: number;
   ultimoTick: number;
   ultimaBatida: number;
+  /** O próximo passo do acompanhamento, para poder adiantá-lo. */
+  timer: NodeJS.Timeout | null;
 }
 
 let sessao: Sessao | null = null;
@@ -82,6 +91,16 @@ export async function abrirJogo(pedido: PedidoDeJogo, janela: WebContents): Prom
   await fechando;
   if (sessao?.pedido.testId === pedido.testId) return;
   if (sessao) throw new Error('Feche o jogo do outro teste antes de abrir este.');
+  const { gravacao, segundosDecorridos } = pedido;
+  if (
+    typeof gravacao?.tela !== 'boolean' ||
+    typeof gravacao.microfone !== 'boolean' ||
+    typeof gravacao.webcam !== 'boolean' ||
+    typeof segundosDecorridos !== 'number' ||
+    !Number.isFinite(segundosDecorridos)
+  ) {
+    throw new Error('Pedido inválido.');
+  }
 
   // Nome e hash vêm da API (o main pergunta), não do renderer; o arquivo é conferido de novo antes de abrir.
   const publicada = await buscarBuildPublicada(pedido.apiUrl, pedido.testId);
@@ -118,12 +137,15 @@ export async function abrirJogo(pedido: PedidoDeJogo, janela: WebContents): Prom
     pendentes: 0,
     ultimoTick: agora,
     ultimaBatida: agora,
+    timer: null,
   };
   // Logo depois do spawn: um launcher pode sair em milissegundos.
   filho.once('exit', (codigo) => {
     atual.filhoVivo = false;
     // O Windows dá códigos como 0xC0000005: a API guarda em 32 bits com sinal.
     atual.codigoDeSaida = codigo === null ? null : codigo | 0;
+    // Fechou pelo X ou pelo Alt+F4: a avaliação não espera os 5s do próximo passo.
+    if (sessao === atual) agendar(atual, CONFERE_AO_SAIR_MS);
   });
   try {
     await new Promise<void>((pronto, falhou) => {
@@ -136,7 +158,42 @@ export async function abrirJogo(pedido: PedidoDeJogo, janela: WebContents): Prom
     throw new Error('Não foi possível abrir o jogo.');
   }
   sessao = atual;
-  agendar(atual);
+  agendar(atual, atual.filhoVivo ? TICK_MS : CONFERE_AO_SAIR_MS);
+  abrirSobreposicao({ inicioMs: Date.now() - Math.max(0, segundosDecorridos) * 1000, ...gravacao, pasta });
+}
+
+/** "Finalizar teste" da sobreposição: encerra o jogo, e daí o fluxo é o de quem fechou o jogo — avaliação. */
+export async function finalizarJogo(): Promise<void> {
+  const atual = sessao;
+  if (!atual) return;
+  await encerrarProcessos(atual);
+  agendar(atual, CONFERE_AO_SAIR_MS);
+}
+
+/** O jogador ligou ou desligou microfone ou webcam na sobreposição: a tela do app registra o evento na sessão. */
+export function alternarRecurso(recurso: unknown, ligado: unknown): void {
+  const atual = sessao;
+  if ((recurso !== 'microfone' && recurso !== 'webcam') || typeof ligado !== 'boolean' || !atual) return;
+  if (!atual.janela.isDestroyed()) atual.janela.send('jogo:recurso', { testId: atual.pedido.testId, recurso, ligado });
+}
+
+/**
+ * Derruba o jogo: a árvore do processo que o app abriu e, para o launcher que abre outro executável e sai,
+ * o que ainda roda de dentro da pasta do jogo (por caminho, nunca só por nome).
+ */
+async function encerrarProcessos(atual: Sessao): Promise<void> {
+  if (process.platform !== 'win32') {
+    atual.filho.kill();
+    return;
+  }
+  if (atual.filhoVivo && atual.filho.pid) {
+    await executar(sistema('taskkill.exe'), ['/PID', String(atual.filho.pid), '/T', '/F'], { windowsHide: true }).catch(() => null);
+  }
+  const varredura = "Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($env:ORBITPLAY_PASTA_DO_JOGO + '\\', [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force";
+  await executar(sistema('WindowsPowerShell\\v1.0\\powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', varredura], {
+    windowsHide: true,
+    env: { ...ambienteDoJogo(), ORBITPLAY_PASTA_DO_JOGO: atual.pasta },
+  }).catch(() => null);
 }
 
 /**
@@ -153,18 +210,22 @@ async function conferirIntegridade(arquivo: string, esperado: string): Promise<v
   }
 }
 
-/** Um passo de cada vez: o próximo só é marcado quando este termina, e parar é não marcar mais. */
-function agendar(atual: Sessao) {
-  setTimeout(() => void acompanhar(atual), TICK_MS);
+/** Um passo de cada vez: o próximo só é marcado quando este termina, e parar é não marcar mais. Marcar de novo adianta o passo. */
+function agendar(atual: Sessao, espera = TICK_MS) {
+  if (atual.timer) clearTimeout(atual.timer);
+  atual.timer = setTimeout(() => void acompanhar(atual), espera);
 }
 
 async function acompanhar(atual: Sessao) {
+  // Passo adiantado enquanto outro corria: quem chega depois do fechamento não faz nada.
+  if (sessao !== atual) return;
   const agora = Date.now();
   // Depois de o computador dormir, o intervalo não vira tempo de jogo.
   const decorridos = Math.min((agora - atual.ultimoTick) / 1000, (2 * TICK_MS) / 1000);
   atual.ultimoTick = agora;
 
   const aberto = atual.filhoVivo || (await processosDoJogo(atual)) > 0;
+  if (sessao !== atual) return;
   if (!aberto) {
     sessao = null;
     fechando = encerrar(atual).finally(() => (fechando = null));
@@ -184,6 +245,8 @@ async function acompanhar(atual: Sessao) {
 }
 
 async function encerrar(atual: Sessao) {
+  // O jogo acabou: a sobreposição some antes de o app voltar para a frente.
+  fecharSobreposicao();
   const status = await chamarApi(atual.pedido, 'play/close', {
     activeSeconds: Math.min(Math.floor(atual.pendentes), MAX_POR_BATIDA),
     exitCode: atual.codigoDeSaida,

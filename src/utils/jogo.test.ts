@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayOutcome, PlayStatus } from '@/types';
-import { avaliacaoBloqueada, avisoDoJogo, minutos } from './jogo';
+import { avaliacaoBloqueada, avisoDeGravacao, avisoDoJogo, minutos } from './jogo';
 
 const jogo = (outcome: PlayOutcome, activeSeconds = 40): PlayStatus => ({
   outcome,
@@ -10,6 +10,30 @@ const jogo = (outcome: PlayOutcome, activeSeconds = 40): PlayStatus => ({
   targetSeconds: 900,
   playing: false,
   lastExitCode: outcome === 'CRASHED' ? -1073741819 : 0,
+});
+
+describe('avisoDeGravacao', () => {
+  it('não avisa nada quando o teste não grava nada', () => {
+    expect(avisoDeGravacao({ tela: false, microfone: false, webcam: false })).toBeNull();
+  });
+
+  it('diz tela, microfone e webcam quando o teste usa os três', () => {
+    expect(avisoDeGravacao({ tela: true, microfone: true, webcam: true })).toBe(
+      'Sua tela, áudio do microfone e webcam estão sendo gravados para fins de análise do teste.',
+    );
+  });
+
+  it('cita só o que o teste usa, com a concordância certa', () => {
+    expect(avisoDeGravacao({ tela: true, microfone: false, webcam: false })).toBe(
+      'Sua tela está sendo gravada para fins de análise do teste.',
+    );
+    expect(avisoDeGravacao({ tela: false, microfone: true, webcam: false })).toBe(
+      'Seu áudio do microfone está sendo gravado para fins de análise do teste.',
+    );
+    expect(avisoDeGravacao({ tela: true, microfone: false, webcam: true })).toBe(
+      'Sua tela e webcam estão sendo gravados para fins de análise do teste.',
+    );
+  });
 });
 
 describe('avaliacaoBloqueada', () => {

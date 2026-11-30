@@ -6,6 +6,30 @@ import { formatDuration } from '@/utils/helpers';
  * tempo ativo que ela somou; aqui fica só o que a tela faz com isso.
  */
 
+/** O que o teste grava durante a partida: o que "Iniciar Jogo!" aceita. */
+export interface UsoDeGravacao {
+  tela: boolean;
+  microfone: boolean;
+  webcam: boolean;
+}
+
+/**
+ * O aviso de gravação da sobreposição: diz só o que o teste de fato usa, e
+ * `null` quando não usa nada (aí a sobreposição mostra apenas o tempo e o botão).
+ */
+export function avisoDeGravacao(uso: UsoDeGravacao): string | null {
+  const itens = [uso.tela && 'tela', uso.microfone && 'áudio do microfone', uso.webcam && 'webcam'].filter(
+    (item): item is string => !!item,
+  );
+  if (itens.length === 0) return null;
+  const lista = itens.length === 1 ? itens[0] : `${itens.slice(0, -1).join(', ')} e ${itens[itens.length - 1]}`;
+  // "tela" e "webcam" são femininas, "áudio" não: o artigo e o verbo seguem o primeiro item.
+  const masculino = itens[0] === 'áudio do microfone';
+  const artigo = masculino ? 'Seu' : 'Sua';
+  const verbo = itens.length > 1 ? 'estão sendo gravados' : masculino ? 'está sendo gravado' : 'está sendo gravada';
+  return `${artigo} ${lista} ${verbo} para fins de análise do teste.`;
+}
+
 /** Abriu e fechou (ou nem abriu): a avaliação espera o jogador jogar. Teste sem build não tem jogo. */
 export function avaliacaoBloqueada(jogo: PlayStatus | null | undefined): boolean {
   return jogo?.outcome === 'NOT_OPENED' || jogo?.outcome === 'QUICK_EXIT';

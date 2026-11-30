@@ -36,10 +36,23 @@ export interface OrbitApi {
       participationId: string;
       comControle: boolean;
       apiUrl: string;
+      gravacao: { tela: boolean; microfone: boolean; webcam: boolean };
+      segundosDecorridos: number;
     }) => Promise<void>;
     estado: (testId: string) => Promise<{ aberto: boolean }>;
+    /** Encerra o jogo; o resto é o mesmo de quem o fechou (`aoFechar`, depois a avaliação). */
+    finalizar: () => Promise<void>;
+    /** Microfone ou webcam ligados/desligados na sobreposição. */
+    alternar: (recurso: 'microfone' | 'webcam', ligado: boolean) => Promise<void>;
+    aoAlternar: (
+      callback: (aviso: { testId: string; recurso: 'microfone' | 'webcam'; ligado: boolean }) => void,
+    ) => () => void;
     /** `status` é `null` quando a API não respondeu ao fechamento. */
     aoFechar: (callback: (aviso: { testId: string; status: PlayStatus | null }) => void) => () => void;
+  };
+  /** A janelinha por cima do jogo: diz ao main o tamanho do que desenhou. */
+  sobreposicao: {
+    ajustar: (largura: number, altura: number) => Promise<void>;
   };
   update: {
     check: () => Promise<{ version: string; file: string } | null>;

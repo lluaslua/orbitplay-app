@@ -3,8 +3,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { baixarBuild, type PedidoDeBuild } from './builds';
 import { politicaDeProducao } from './csp';
-import { abrirJogo, estadoDoJogo, type PedidoDeJogo } from './jogo';
+import { abrirJogo, alternarRecurso, estadoDoJogo, finalizarJogo, type PedidoDeJogo } from './jogo';
 import { registrarEsquemaDoApp, servirApp } from './protocolo';
+import { ajustarSobreposicao, fecharSobreposicao } from './sobreposicao';
 import { apiOrigin, ESQUEMA_DO_LINK, imagensOrigem, remetenteConfiavel, rotaDoLink, rotaDosArgumentos, URL_DO_APP, urlDoApp } from './seguranca';
 import { apagarToken, carregarToken, salvarToken, tokenDaSessao } from './token';
 import { getAvailableUpdate, runInstaller } from './updater';
@@ -174,6 +175,8 @@ function createWindow() {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    // A sobreposição sozinha seguraria o app aberto (`window-all-closed` espera todas as janelas).
+    fecharSobreposicao();
   });
 }
 
@@ -234,6 +237,10 @@ handleSeguro('build:baixar', (e, pedido: PedidoDeBuild) => baixarBuild(pedido, e
 /** O jogo do teste: abre a build baixada e acompanha até fechar (ver `jogo.ts`). */
 handleSeguro('jogo:abrir', (e, pedido: PedidoDeJogo) => abrirJogo(pedido, e.sender));
 handleSeguro('jogo:estado', (_e, testId: string) => estadoDoJogo(testId));
+/** A sobreposição por cima do jogo: "Finalizar teste", microfone/webcam e o tamanho do que ela desenhou. */
+handleSeguro('jogo:finalizar', () => finalizarJogo());
+handleSeguro('jogo:alternar', (_e, recurso: unknown, ligado: unknown) => alternarRecurso(recurso, ligado));
+handleSeguro('sobreposicao:ajustar', (_e, largura: unknown, altura: unknown) => ajustarSobreposicao(largura, altura));
 
 handleSeguro('window:minimize', () => mainWindow?.minimize());
 handleSeguro('window:toggle-maximize', () => {
